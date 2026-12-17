@@ -1,0 +1,30 @@
+{"question": "How many days of annual leave do full-time employees get?", "expected_source": "leave-policy.md"}
+{"question": "Can I carry unused holiday over into next year?", "expected_source": "leave-policy.md"}
+{"question": "When do I need a doctor's note if I'm off sick?", "expected_source": "leave-policy.md"}
+{"question": "How much paid leave does a secondary carer get after a baby is born?", "expected_source": "leave-policy.md"}
+{"question": "What is the daily meal limit when travelling outside Europe?", "expected_source": "expenses.md"}
+{"question": "How much can I claim per kilometre if I drive my own car for work?", "expected_source": "expenses.md"}
+{"question": "What is the deadline for submitting an expense claim?", "expected_source": "expenses.md"}
+{"question": "Which seat class am I allowed on a long-haul flight?", "expected_source": "expenses.md"}
+{"question": "Can I get reimbursed for a speeding ticket I got on a business trip?", "expected_source": "expenses.md"}
+{"question": "What should I do with my laptop when it arrives before my first day?", "expected_source": "onboarding.md"}
+{"question": "How long is the probation period?", "expected_source": "onboarding.md"}
+{"question": "When do new engineers start taking on-call shifts?", "expected_source": "onboarding.md"}
+{"question": "What am I expected to ship during my first week?", "expected_source": "onboarding.md"}
+{"question": "Why are SMS codes not allowed for two-factor login?", "expected_source": "security.md"}
+{"question": "What should I do if my work laptop is stolen?", "expected_source": "security.md"}
+{"question": "Can I copy customer data into a spreadsheet on my laptop?", "expected_source": "security.md"}
+{"question": "What is the minimum password length?", "expected_source": "security.md"}
+{"question": "How quickly must a SEV1 page be acknowledged?", "expected_source": "on-call.md"}
+{"question": "What happens if the primary engineer doesn't respond to a page?", "expected_source": "on-call.md"}
+{"question": "How much extra pay do I get for a week as primary on call?", "expected_source": "on-call.md"}
+{"question": "Do I get time off after being woken up by an alert in the middle of the night?", "expected_source": "on-call.md"}
+{"question": "Who writes up what went wrong after a major outage, and by when?", "expected_source": "on-call.md"}
+{"question": "What are the core hours when everyone should be reachable?", "expected_source": "remote-work.md"}
+{"question": "How much money do I get to set up a desk and chair at home?", "expected_source": "remote-work.md"}
+{"question": "Can I work from Portugal for a month?", "expected_source": "remote-work.md"}
+{"question": "Will the company pay for a coworking space?", "expected_source": "remote-work.md"}
+{"question": "Do I need to file expenses for travel to the annual company offsite?", "expected_source": "remote-work.md"}
+{"question": "How often do formal performance reviews happen?", "expected_source": "performance-reviews.md"}
+{"question": "When are promotion decisions made?", "expected_source": "performance-reviews.md"}
+{"question": "How much is the yearly training budget?", "expected_source": "performance-reviews.md"}
