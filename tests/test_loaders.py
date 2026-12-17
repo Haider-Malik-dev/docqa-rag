@@ -1,0 +1,53 @@
+import pytest
+
+from docqa.loaders import load_directory, load_file
+from tests.fakes import write_pdf
+
+
+def test_loads_markdown_and_text_with_relative_sources(tmp_path):
+    (tmp_path / "guide.md").write_text("# Guide\n\nSome text.", encoding="utf-8")
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "sub" / "notes.txt").write_text("Plain notes.", encoding="utf-8")
+    (tmp_path / "image.png").write_bytes(b"\x89PNG")
+
+    pages = load_directory(tmp_path)
+
+    assert [(p.source, p.page) for p in pages] == [("guide.md", None), ("sub/notes.txt", None)]
+    assert pages[1].text == "Plain notes."
+
+
+def test_empty_text_file_is_skipped(tmp_path):
+    (tmp_path / "empty.md").write_text("  \n", encoding="utf-8")
+    assert load_directory(tmp_path) == []
+
+
+def test_pdf_keeps_page_numbers_and_skips_blank_pages(tmp_path):
+    write_pdf(tmp_path / "policy.pdf", ["Hello from page one", "", "Page three text"])
+
+    pages = load_file(tmp_path / "policy.pdf", "policy.pdf")
+
+    assert [p.page for p in pages] == [1, 3]
+    assert "page one" in pages[0].text
+    assert "three" in pages[1].text
+
+
+def test_broken_pdf_is_skipped_not_fatal(tmp_path, caplog):
+    (tmp_path / "broken.pdf").write_bytes(b"this is not a pdf")
+    (tmp_path / "ok.md").write_text("Fine.", encoding="utf-8")
+
+    pages = load_directory(tmp_path)
+
+    assert [p.source for p in pages] == ["ok.md"]
+    assert "broken.pdf" in caplog.text
+
+
+def test_missing_directory_raises(tmp_path):
+    with pytest.raises(NotADirectoryError):
+        load_directory(tmp_path / "nope")
+
+
+def test_unsupported_file_type_raises(tmp_path):
+    path = tmp_path / "data.csv"
+    path.write_text("a,b", encoding="utf-8")
+    with pytest.raises(ValueError):
+        load_file(path)

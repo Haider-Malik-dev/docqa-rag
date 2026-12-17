@@ -1,0 +1,155 @@
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Sequence
+from pathlib import Path
+
+import numpy as np
+from rank_bm25 import BM25Okapi
+
+from docqa.chunking import chunk_pages
+from docqa.embeddings import Embedder
+from docqa.loaders import load_directory
+from docqa.models import Chunk, RetrievalMode, SearchResult
+
+VECTORS_FILE = "vectors.npy"
+CHUNKS_FILE = "chunks.json"
+
+# 60 is the constant from the original RRF paper (Cormack et al., 2009); it damps
+# the advantage of rank 1 over rank 2 so neither retriever dominates.
+RRF_K = 60
+HYBRID_CANDIDATES = 50
+
+_TOKEN = re.compile(r"[a-z0-9]+")
+_STOPWORDS = frozenset(
+    "a an and are as at be by can do does for from how i if in is it me my of on "
+    "or should that the this to was what when where which who why will with you your".split()
+)
+
+
+class IndexMismatchError(RuntimeError):
+    pass
+
+
+def tokenize(text: str) -> list[str]:
+    return [t for t in _TOKEN.findall(text.lower()) if t not in _STOPWORDS]
+
+
+def normalize(vectors: np.ndarray) -> np.ndarray:
+    vectors = np.asarray(vectors, dtype=np.float32)
+    norms = np.linalg.norm(vectors, axis=-1, keepdims=True)
+    return vectors / np.where(norms == 0, 1.0, norms)
+
+
+def reciprocal_rank_fusion(
+    rankings: Sequence[Sequence[int]], k: int = RRF_K
+) -> list[tuple[int, float]]:
+    """Merge ranked lists of ids using only their ranks, not their scores.
+
+    Cosine similarities and BM25 scores live on different scales, so adding
+    them directly would need tuning. RRF sidesteps that.
+    """
+    fused: dict[int, float] = {}
+    for ranking in rankings:
+        for rank, item in enumerate(ranking, start=1):
+            fused[item] = fused.get(item, 0.0) + 1.0 / (k + rank)
+    return sorted(fused.items(), key=lambda pair: pair[1], reverse=True)
+
+
+class DocumentIndex:
+    """Chunks, their unit-length embeddings, and a BM25 index over the same chunks.
+
+    Dense search is a single matrix-vector product. That's fine up to a few
+    hundred thousand chunks; beyond that you'd want an ANN library.
+    """
+
+    def __init__(self, chunks: list[Chunk], vectors: np.ndarray, embedder: Embedder):
+        if len(chunks) != len(vectors):
+            raise ValueError(f"{len(chunks)} chunks but {len(vectors)} vectors")
+        self.chunks = chunks
+        self.vectors = normalize(vectors)
+        self.embedder = embedder
+        self._bm25 = BM25Okapi([tokenize(c.text) for c in chunks]) if chunks else None
+
+    @classmethod
+    def build(cls, chunks: list[Chunk], embedder: Embedder) -> DocumentIndex:
+        if not chunks:
+            return cls([], np.zeros((0, 0), dtype=np.float32), embedder)
+        return cls(chunks, embedder.embed_documents([c.text for c in chunks]), embedder)
+
+    def __len__(self) -> int:
+        return len(self.chunks)
+
+    @property
+    def sources(self) -> list[str]:
+        return sorted({c.source for c in self.chunks})
+
+    def search(self, query: str, k: int = 5, mode: RetrievalMode = "hybrid") -> list[SearchResult]:
+        if not self.chunks or k <= 0:
+            return []
+        if mode == "dense":
+            ranking = self._dense_ranking(query)
+        elif mode == "bm25":
+            ranking = self._bm25_ranking(query)
+        elif mode == "hybrid":
+            dense = [i for i, _ in self._dense_ranking(query)[:HYBRID_CANDIDATES]]
+            sparse = [i for i, _ in self._bm25_ranking(query)[:HYBRID_CANDIDATES]]
+            ranking = reciprocal_rank_fusion([dense, sparse])
+        else:
+            raise ValueError(f"Unknown retrieval mode: {mode!r}")
+        return [SearchResult(chunk=self.chunks[i], score=s) for i, s in ranking[:k]]
+
+    def _dense_ranking(self, query: str) -> list[tuple[int, float]]:
+        query_vector = normalize(self.embedder.embed_query(query))
+        scores = self.vectors @ query_vector
+        order = np.argsort(-scores, kind="stable")
+        return [(int(i), float(scores[i])) for i in order]
+
+    def _bm25_ranking(self, query: str) -> list[tuple[int, float]]:
+        tokens = tokenize(query)
+        if self._bm25 is None or not tokens:
+            return []
+        scores = self._bm25.get_scores(tokens)
+        order = np.argsort(-scores, kind="stable")
+        # Chunks sharing no terms with the query score 0; they aren't matches.
+        return [(int(i), float(scores[i])) for i in order if scores[i] > 0]
+
+    def save(self, directory: Path) -> None:
+        directory = Path(directory)
+        directory.mkdir(parents=True, exist_ok=True)
+        np.save(directory / VECTORS_FILE, self.vectors)
+        payload = {
+            "embedding_model": self.embedder.model_name,
+            "chunks": [c.model_dump() for c in self.chunks],
+        }
+        (directory / CHUNKS_FILE).write_text(
+            json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8"
+        )
+
+    @classmethod
+    def load(cls, directory: Path, embedder: Embedder) -> DocumentIndex:
+        directory = Path(directory)
+        chunks_path = directory / CHUNKS_FILE
+        if not chunks_path.exists():
+            raise FileNotFoundError(
+                f"No index found in {directory}. Run `docqa ingest <folder>` first."
+            )
+        payload = json.loads(chunks_path.read_text(encoding="utf-8"))
+        # Query vectors from a different model live in a different space, so
+        # searching would silently return nonsense rather than fail.
+        if payload["embedding_model"] != embedder.model_name:
+            raise IndexMismatchError(
+                f"Index was built with {payload['embedding_model']!r} but the current "
+                f"embedder is {embedder.model_name!r}. Re-run `docqa ingest`."
+            )
+        chunks = [Chunk.model_validate(c) for c in payload["chunks"]]
+        vectors = np.load(directory / VECTORS_FILE)
+        return cls(chunks, vectors, embedder)
+
+
+def index_directory(
+    root: Path, embedder: Embedder, chunk_size: int = 800, overlap: int = 150
+) -> DocumentIndex:
+    pages = load_directory(root)
+    return DocumentIndex.build(chunk_pages(pages, chunk_size, overlap), embedder)

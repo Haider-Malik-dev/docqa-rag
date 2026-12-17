@@ -1,0 +1,111 @@
+import numpy as np
+import pytest
+
+from docqa.index import (
+    DocumentIndex,
+    IndexMismatchError,
+    index_directory,
+    normalize,
+    reciprocal_rank_fusion,
+)
+from docqa.models import Chunk
+from tests.fakes import HashingEmbedder
+
+CHUNKS = [
+    Chunk(
+        chunk_id="leave.md#0",
+        source="leave.md",
+        text="Full-time employees get 25 days of annual leave per year.",
+    ),
+    Chunk(
+        chunk_id="expenses.md#0",
+        source="expenses.md",
+        text="Meals are covered up to 60 EUR per day when travelling for work.",
+    ),
+    Chunk(
+        chunk_id="oncall.md#0",
+        source="oncall.md",
+        page=2,
+        text="A SEV1 page must be acknowledged within 5 minutes by the primary.",
+    ),
+]
+
+
+@pytest.fixture
+def index():
+    return DocumentIndex.build(CHUNKS, HashingEmbedder())
+
+
+@pytest.mark.parametrize("mode", ["dense", "bm25", "hybrid"])
+def test_each_mode_ranks_the_obvious_chunk_first(index, mode):
+    results = index.search("how many days of annual leave do employees get", k=3, mode=mode)
+    assert results[0].chunk.chunk_id == "leave.md#0"
+
+
+def test_bm25_only_returns_chunks_sharing_a_term(index):
+    results = index.search("SEV1 acknowledged", k=3, mode="bm25")
+    assert [r.chunk.chunk_id for r in results] == ["oncall.md#0"]
+
+
+def test_bm25_with_only_stopwords_returns_nothing(index):
+    assert index.search("what is the", mode="bm25") == []
+
+
+def test_k_limits_results(index):
+    assert len(index.search("leave", k=1, mode="dense")) == 1
+
+
+def test_unknown_mode_raises(index):
+    with pytest.raises(ValueError):
+        index.search("leave", mode="magic")  # type: ignore[arg-type]
+
+
+def test_empty_index_returns_no_results():
+    empty = DocumentIndex.build([], HashingEmbedder())
+    assert len(empty) == 0
+    assert empty.search("anything") == []
+
+
+def test_rrf_rewards_items_ranked_well_by_both_lists():
+    fused = reciprocal_rank_fusion([[1, 2, 3], [3, 1]])
+    assert [item for item, _ in fused] == [1, 3, 2]
+    assert fused[0][1] == pytest.approx(1 / 61 + 1 / 62)
+
+
+def test_normalize_handles_zero_vectors():
+    out = normalize(np.array([[3.0, 4.0], [0.0, 0.0]]))
+    assert np.allclose(out, [[0.6, 0.8], [0.0, 0.0]])
+
+
+def test_save_and_load_round_trip(index, tmp_path):
+    index.save(tmp_path / "idx")
+    loaded = DocumentIndex.load(tmp_path / "idx", HashingEmbedder())
+
+    assert loaded.chunks == index.chunks
+    assert np.allclose(loaded.vectors, index.vectors)
+    before = [r.chunk.chunk_id for r in index.search("meals per day", mode="hybrid")]
+    after = [r.chunk.chunk_id for r in loaded.search("meals per day", mode="hybrid")]
+    assert before == after
+
+
+def test_load_with_different_embedding_model_fails(index, tmp_path):
+    index.save(tmp_path)
+    other = HashingEmbedder()
+    other.model_name = "some/other-model"
+    with pytest.raises(IndexMismatchError):
+        DocumentIndex.load(tmp_path, other)
+
+
+def test_load_missing_index_gives_helpful_error(tmp_path):
+    with pytest.raises(FileNotFoundError, match="docqa ingest"):
+        DocumentIndex.load(tmp_path, HashingEmbedder())
+
+
+def test_index_directory_end_to_end(tmp_path):
+    (tmp_path / "a.md").write_text("Laptops are encrypted.\n\nLock your screen.", encoding="utf-8")
+    (tmp_path / "b.txt").write_text("The office opens at nine.", encoding="utf-8")
+
+    built = index_directory(tmp_path, HashingEmbedder(), chunk_size=200, overlap=0)
+
+    assert built.sources == ["a.md", "b.txt"]
+    assert built.search("when does the office open", k=1)[0].chunk.source == "b.txt"
