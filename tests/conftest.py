@@ -6,7 +6,13 @@ from tests.fakes import write_pdf
 @pytest.fixture(autouse=True)
 def _clean_env(monkeypatch):
     # A developer's .env or shell shouldn't change what the tests see.
-    for name in ("LLM_MODEL", "DOCQA_INDEX_DIR", "DOCQA_EMBED_MODEL", "DOCQA_DOCS_ROOT"):
+    for name in (
+        "LLM_MODEL",
+        "DOCQA_INDEX_DIR",
+        "DOCQA_EMBED_MODEL",
+        "DOCQA_DOCS_ROOT",
+        "DOCQA_MIN_SIMILARITY",
+    ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr("docqa.config.load_dotenv", lambda: None)
 

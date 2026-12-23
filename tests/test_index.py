@@ -42,6 +42,33 @@ def test_each_mode_ranks_the_obvious_chunk_first(index, mode):
     assert results[0].chunk.chunk_id == "leave.md#0"
 
 
+def test_best_similarity_is_the_top_dense_score(index):
+    query = "how many days of annual leave do employees get"
+    top = index.search(query, k=1, mode="dense")[0]
+    assert index.best_similarity(query) == pytest.approx(top.score)
+    assert index.best_similarity(CHUNKS[1].text) == pytest.approx(1.0)
+    assert index.best_similarity("zebra giraffe") < index.best_similarity(query)
+
+
+def test_best_similarity_on_empty_index_is_zero():
+    assert DocumentIndex.build([], HashingEmbedder()).best_similarity("anything") == 0.0
+
+
+def test_gate_and_search_embed_the_query_once():
+    calls = []
+
+    class CountingEmbedder(HashingEmbedder):
+        def embed_query(self, text):
+            calls.append(text)
+            return super().embed_query(text)
+
+    index = DocumentIndex.build(CHUNKS, CountingEmbedder())
+    index.best_similarity("meals per day")
+    index.search("meals per day", mode="hybrid")
+    index.search("annual leave", mode="dense")
+    assert calls == ["meals per day", "annual leave"]
+
+
 def test_bm25_only_returns_chunks_sharing_a_term(index):
     results = index.search("SEV1 acknowledged", k=3, mode="bm25")
     assert [r.chunk.chunk_id for r in results] == ["oncall.md#0"]

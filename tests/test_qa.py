@@ -3,7 +3,7 @@ import pytest
 from docqa.index import DocumentIndex, index_directory
 from docqa.llm import LLM
 from docqa.models import Chunk, ModelAnswer, SearchResult
-from docqa.qa import NO_ANSWER, answer_question, build_prompt, resolve_citations
+from docqa.qa import NO_ANSWER, answer_question, build_prompt, is_answerable, resolve_citations
 from tests.fakes import FakeAnthropic, HashingEmbedder, fake_reply
 
 RESULTS = [
@@ -81,6 +81,40 @@ def test_end_to_end_with_fake_client(handbook):
     assert answer.supported
     assert answer.citations[0].source == "expenses.pdf"
     assert answer.citations[0].page == 2
+
+
+def test_question_below_the_similarity_threshold_is_refused_without_a_model_call(handbook):
+    index = index_directory(handbook, HashingEmbedder(), chunk_size=300, overlap=0)
+    client = FakeAnthropic()
+    question = "Can I bring my dog to work?"
+    threshold = index.best_similarity(question) + 0.01
+
+    answer = answer_question(question, index, LLM(client=client), min_similarity=threshold)
+
+    assert answer.answer == NO_ANSWER
+    assert not answer.supported
+    assert client.calls == []
+
+
+def test_question_above_the_similarity_threshold_reaches_the_model(handbook):
+    index = index_directory(handbook, HashingEmbedder(), chunk_size=300, overlap=0)
+    client = FakeAnthropic(
+        fake_reply({"supported": True, "answer": "60 EUR per day.", "citations": [1]})
+    )
+    question = "What is the meal limit per day?"
+    threshold = index.best_similarity(question) - 0.01
+
+    answer = answer_question(question, index, LLM(client=client), min_similarity=threshold)
+
+    assert answer.supported
+    assert len(client.calls) == 1
+
+
+def test_zero_threshold_turns_the_gate_off():
+    empty = DocumentIndex.build([], HashingEmbedder())
+    # Similarity on an empty index is 0, which a positive threshold would refuse.
+    assert is_answerable("Anything?", empty, min_similarity=0.0)
+    assert not is_answerable("Anything?", empty, min_similarity=0.1)
 
 
 @pytest.mark.parametrize("mode", ["dense", "bm25", "hybrid"])

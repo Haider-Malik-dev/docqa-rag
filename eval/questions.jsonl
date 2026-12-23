@@ -28,3 +28,13 @@
 {"question": "How often do formal performance reviews happen?", "expected_source": "performance-reviews.md"}
 {"question": "When are promotion decisions made?", "expected_source": "performance-reviews.md"}
 {"question": "How much is the yearly training budget?", "expected_source": "performance-reviews.md"}
+{"question": "Does the company match contributions to my pension?", "answerable": false}
+{"question": "Is there a dress code when I work from the office?", "answerable": false}
+{"question": "Can I bring my dog to the Lisbon office?", "answerable": false}
+{"question": "Does Larkspur offer private health insurance?", "answerable": false}
+{"question": "Is there a bonus for referring a friend who gets hired?", "answerable": false}
+{"question": "Do employees get stock options?", "answerable": false}
+{"question": "Who is the CEO of Larkspur Systems?", "answerable": false}
+{"question": "Where can I park my car at the Leeds office?", "answerable": false}
+{"question": "How do I book a meeting room?", "answerable": false}
+{"question": "Does the company pay for a gym membership?", "answerable": false}

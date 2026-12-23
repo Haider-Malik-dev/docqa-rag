@@ -71,6 +71,7 @@ class DocumentIndex:
         self.vectors = normalize(vectors)
         self.embedder = embedder
         self._bm25 = BM25Okapi([tokenize(c.text) for c in chunks]) if chunks else None
+        self._last_query: tuple[str, np.ndarray] | None = None
 
     @classmethod
     def build(cls, chunks: list[Chunk], embedder: Embedder) -> DocumentIndex:
@@ -100,9 +101,29 @@ class DocumentIndex:
             raise ValueError(f"Unknown retrieval mode: {mode!r}")
         return [SearchResult(chunk=self.chunks[i], score=s) for i, s in ranking[:k]]
 
+    def best_similarity(self, query: str) -> float:
+        """Cosine similarity between the query and its closest chunk (0 if empty).
+
+        Unlike RRF or BM25 scores, this is on a fixed scale for a given embedding
+        model, so it can be compared against a threshold to decide whether the
+        documents cover the question at all.
+        """
+        if not self.chunks:
+            return 0.0
+        return float(np.max(self.vectors @ self._query_vector(query)))
+
+    def _query_vector(self, query: str) -> np.ndarray:
+        # The answerability check and the search that follows embed the same
+        # question; keep the last one so that happens once.
+        cached = self._last_query
+        if cached is not None and cached[0] == query:
+            return cached[1]
+        vector = normalize(self.embedder.embed_query(query))
+        self._last_query = (query, vector)
+        return vector
+
     def _dense_ranking(self, query: str) -> list[tuple[int, float]]:
-        query_vector = normalize(self.embedder.embed_query(query))
-        scores = self.vectors @ query_vector
+        scores = self.vectors @ self._query_vector(query)
         order = np.argsort(-scores, kind="stable")
         return [(int(i), float(scores[i])) for i in order]
 

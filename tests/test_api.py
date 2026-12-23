@@ -47,6 +47,19 @@ def test_ingest_then_ask(settings):
     assert body["citations"][0]["source"] == "oncall.md"
 
 
+def test_ask_below_threshold_skips_the_model(tmp_path, handbook):
+    settings = Settings(index_dir=tmp_path / "index", docs_root=handbook.parent, min_similarity=2.0)
+    fake = FakeAnthropic()
+    client = make_client(settings, fake)
+    client.post("/ingest", json={"path": "docs"})
+
+    response = client.post("/ask", json={"question": "How much annual leave?"})
+
+    assert response.status_code == 200
+    assert response.json()["supported"] is False
+    assert fake.calls == []
+
+
 def test_index_survives_restart(settings):
     make_client(settings).post("/ingest", json={"path": "docs"})
     health = make_client(settings).get("/health").json()

@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import logging
 from collections.abc import Sequence
 
 from docqa.index import DocumentIndex
 from docqa.llm import LLM
 from docqa.models import Answer, Citation, ModelAnswer, RetrievalMode, SearchResult
+
+log = logging.getLogger(__name__)
 
 NO_ANSWER = "I couldn't find an answer to that in the indexed documents."
 SNIPPET_CHARS = 200
@@ -32,13 +35,35 @@ def build_prompt(question: str, results: Sequence[SearchResult]) -> str:
     return f"<passages>\n{passages}\n</passages>\n\nQuestion: {question}"
 
 
+def is_answerable(question: str, index: DocumentIndex, min_similarity: float) -> bool:
+    """False if no chunk is similar enough to the question to be worth asking about.
+
+    A threshold of 0 or less turns the check off.
+    """
+    if min_similarity <= 0:
+        return True
+    best = index.best_similarity(question)
+    if best < min_similarity:
+        log.info(
+            "Best chunk similarity %.3f is below %.3f; not asking the model", best, min_similarity
+        )
+        return False
+    return True
+
+
 def answer_question(
     question: str,
     index: DocumentIndex,
     llm: LLM,
     k: int = 5,
     mode: RetrievalMode = "hybrid",
+    min_similarity: float = 0.0,
 ) -> Answer:
+    if not is_answerable(question, index, min_similarity):
+        # Retrieval would still return k passages, just unrelated ones. Refusing
+        # here saves a model call and removes the chance of an answer stitched
+        # together from loosely related text.
+        return Answer(question=question, answer=NO_ANSWER, supported=False)
     results = index.search(question, k=k, mode=mode)
     if not results:
         # Nothing to ground an answer in, so don't spend a model call on it.

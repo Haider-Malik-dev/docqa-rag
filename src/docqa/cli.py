@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import statistics
 import textwrap
 from enum import StrEnum
 from pathlib import Path
@@ -10,7 +11,7 @@ import typer
 
 from docqa.config import Settings
 from docqa.embeddings import Embedder, FastEmbedEmbedder
-from docqa.evaluate import evaluate, load_questions
+from docqa.evaluate import GateReport, evaluate, evaluate_gate, load_questions
 from docqa.index import DocumentIndex, IndexMismatchError, index_directory
 from docqa.llm import LLM, LLMError
 from docqa.qa import answer_question
@@ -88,9 +89,17 @@ def ask(
     as_json: Annotated[bool, typer.Option("--json", help="Print the raw answer object.")] = False,
 ) -> None:
     """Answer QUESTION from the indexed documents, with citations."""
+    settings = Settings.from_env()
     index = _load_index(index_dir)
     try:
-        answer = answer_question(question, index, LLM(), k=k, mode=mode.value)
+        answer = answer_question(
+            question,
+            index,
+            LLM(),
+            k=k,
+            mode=mode.value,
+            min_similarity=settings.min_similarity,
+        )
     except LLMError as exc:
         _fail(str(exc))
 
@@ -111,23 +120,43 @@ def eval_command(
         "eval/questions.jsonl"
     ),
     index_dir: IndexDirOption = None,
-    show_misses: Annotated[bool, typer.Option(help="List questions missed at 5.")] = False,
+    show_misses: Annotated[
+        bool, typer.Option(help="List questions missed at 5 and the gate's mistakes.")
+    ] = False,
+    min_similarity: Annotated[
+        float | None,
+        typer.Option(help="Gate threshold to try. Default: the configured one."),
+    ] = None,
 ) -> None:
-    """Score dense, BM25 and hybrid retrieval against a labelled question set."""
+    """Score each retrieval mode and the answerability gate against a labelled question set."""
+    settings = Settings.from_env()
+    threshold = settings.min_similarity if min_similarity is None else min_similarity
     index = _load_index(index_dir)
     items = load_questions(questions)
+    n_answerable = sum(q.answerable for q in items)
     typer.echo(
-        f"{len(items)} questions | {len(index.sources)} files, {len(index)} chunks | "
+        f"{len(items)} questions ({n_answerable} answerable, {len(items) - n_answerable} "
+        f"unanswerable) | {len(index.sources)} files, {len(index)} chunks | "
         f"embeddings: {index.embedder.model_name}\n"
     )
-    typer.echo(f"{'mode':<8}{'hit@1':>8}{'hit@5':>8}{'MRR@10':>9}")
+    typer.echo(f"{'mode':<8}{'hit@1':>8}{'hit@5':>8}{'MRR@10':>9}{'ms/query':>10}")
     reports = [evaluate(index, items, mode.value) for mode in Mode]
     for r in reports:
-        typer.echo(f"{r.mode:<8}{r.hit_at_1:>8.3f}{r.hit_at_5:>8.3f}{r.mrr:>9.3f}")
+        typer.echo(
+            f"{r.mode:<8}{r.hit_at_1:>8.3f}{r.hit_at_5:>8.3f}{r.mrr:>9.3f}{r.ms_per_query:>10.1f}"
+        )
+    gate = evaluate_gate(index, items, threshold) if n_answerable < len(items) else None
+    if gate is not None:
+        _print_gate(gate)
     if show_misses:
         for r in reports:
             for question in r.misses:
                 typer.echo(f"[{r.mode}] missed: {question}")
+        if gate is not None:
+            for question, score in gate.refused:
+                typer.echo(f"[gate] refused answerable ({score:.3f}): {question}")
+            for question, score in gate.let_through:
+                typer.echo(f"[gate] let through ({score:.3f}): {question}")
 
 
 @app.command()
@@ -139,6 +168,23 @@ def serve(
     import uvicorn
 
     uvicorn.run("docqa.api:create_app", factory=True, host=host, port=port)
+
+
+def _print_gate(gate: GateReport) -> None:
+    typer.echo(
+        f"\nanswerability gate: refuse when the best chunk's cosine similarity is "
+        f"below {gate.min_similarity:.2f}"
+    )
+    typer.echo(f"  unanswerable caught         {gate.caught}/{gate.unanswerable}")
+    typer.echo(f"  answerable wrongly refused  {gate.wrongly_refused}/{gate.answerable}")
+    for label, scores in (
+        ("answerable", gate.answerable_scores),
+        ("unanswerable", gate.unanswerable_scores),
+    ):
+        typer.echo(
+            f"  best similarity, {label:<12}  min {min(scores):.3f}  "
+            f"median {statistics.median(scores):.3f}  max {max(scores):.3f}"
+        )
 
 
 def _load_index(index_dir: Path | None) -> DocumentIndex:

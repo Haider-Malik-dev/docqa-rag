@@ -70,6 +70,49 @@ def test_eval_reports_all_modes(index_dir, tmp_path):
     assert result.exit_code == 0, result.output
     for mode in ("dense", "bm25", "hybrid"):
         assert f"\n{mode}" in result.output
+    # No unanswerable questions in the file, so there is nothing to report for the gate.
+    assert "answerability gate" not in result.output
+
+
+def test_eval_reports_the_gate(index_dir, tmp_path):
+    questions = tmp_path / "q.jsonl"
+    questions.write_text(
+        '{"question": "How fast must a SEV1 page be acknowledged?", '
+        '"expected_source": "oncall.md"}\n'
+        '{"question": "Is there a staff pension scheme?", "answerable": false}\n',
+        encoding="utf-8",
+    )
+    result = runner.invoke(
+        cli.app,
+        [
+            "eval",
+            "--questions",
+            str(questions),
+            "--index-dir",
+            str(index_dir),
+            "--min-similarity",
+            "2",
+            "--show-misses",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert "2 questions (1 answerable, 1 unanswerable)" in result.output
+    # Cosine similarity never exceeds 1, so a threshold of 2 refuses everything.
+    assert "unanswerable caught         1/1" in result.output
+    assert "answerable wrongly refused  1/1" in result.output
+    assert "[gate] refused answerable" in result.output
+
+
+def test_ask_refuses_below_the_configured_threshold(index_dir, monkeypatch):
+    fake = FakeAnthropic()
+    monkeypatch.setattr(cli, "LLM", lambda: LLM(client=fake))
+    monkeypatch.setenv("DOCQA_MIN_SIMILARITY", "2")
+
+    result = runner.invoke(cli.app, ["ask", "Pets?", "--index-dir", str(index_dir)])
+
+    assert result.exit_code == 0, result.output
+    assert "couldn't find an answer" in result.output
+    assert fake.calls == []
 
 
 def test_commands_fail_cleanly_without_an_index(tmp_path):

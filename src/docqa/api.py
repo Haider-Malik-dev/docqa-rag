@@ -98,7 +98,12 @@ def create_app(
             raise HTTPException(503, "No index loaded. POST /ingest first.")
         try:
             return answer_question(
-                request.question, index, state.get_llm(), k=request.k, mode=request.mode
+                request.question,
+                index,
+                state.get_llm(),
+                k=request.k,
+                mode=request.mode,
+                min_similarity=settings.min_similarity,
             )
         except LLMError as exc:
             raise HTTPException(502, str(exc)) from exc
