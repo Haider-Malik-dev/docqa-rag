@@ -10,6 +10,7 @@ def _clean_env(monkeypatch):
         "LLM_MODEL",
         "DOCQA_INDEX_DIR",
         "DOCQA_EMBED_MODEL",
+        "DOCQA_RERANK_MODEL",
         "DOCQA_DOCS_ROOT",
         "DOCQA_MIN_SIMILARITY",
     ):

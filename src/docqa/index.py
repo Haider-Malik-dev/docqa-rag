@@ -12,6 +12,7 @@ from docqa.chunking import chunk_pages
 from docqa.embeddings import Embedder
 from docqa.loaders import load_directory
 from docqa.models import Chunk, RetrievalMode, SearchResult
+from docqa.rerank import Reranker
 
 VECTORS_FILE = "vectors.npy"
 CHUNKS_FILE = "chunks.json"
@@ -20,6 +21,10 @@ CHUNKS_FILE = "chunks.json"
 # the advantage of rank 1 over rank 2 so neither retriever dominates.
 RRF_K = 60
 HYBRID_CANDIDATES = 50
+# The cross-encoder rescores this many hybrid results. Every eval question already
+# has its answer file in the hybrid top 5, so 20 leaves room without making each
+# query score dozens of passages on a CPU.
+RERANK_CANDIDATES = 20
 
 _TOKEN = re.compile(r"[a-z0-9]+")
 _STOPWORDS = frozenset(
@@ -64,20 +69,29 @@ class DocumentIndex:
     hundred thousand chunks; beyond that you'd want an ANN library.
     """
 
-    def __init__(self, chunks: list[Chunk], vectors: np.ndarray, embedder: Embedder):
+    def __init__(
+        self,
+        chunks: list[Chunk],
+        vectors: np.ndarray,
+        embedder: Embedder,
+        reranker: Reranker | None = None,
+    ):
         if len(chunks) != len(vectors):
             raise ValueError(f"{len(chunks)} chunks but {len(vectors)} vectors")
         self.chunks = chunks
         self.vectors = normalize(vectors)
         self.embedder = embedder
+        self.reranker = reranker
         self._bm25 = BM25Okapi([tokenize(c.text) for c in chunks]) if chunks else None
         self._last_query: tuple[str, np.ndarray] | None = None
 
     @classmethod
-    def build(cls, chunks: list[Chunk], embedder: Embedder) -> DocumentIndex:
+    def build(
+        cls, chunks: list[Chunk], embedder: Embedder, reranker: Reranker | None = None
+    ) -> DocumentIndex:
         if not chunks:
-            return cls([], np.zeros((0, 0), dtype=np.float32), embedder)
-        return cls(chunks, embedder.embed_documents([c.text for c in chunks]), embedder)
+            return cls([], np.zeros((0, 0), dtype=np.float32), embedder, reranker)
+        return cls(chunks, embedder.embed_documents([c.text for c in chunks]), embedder, reranker)
 
     def __len__(self) -> int:
         return len(self.chunks)
@@ -94,9 +108,9 @@ class DocumentIndex:
         elif mode == "bm25":
             ranking = self._bm25_ranking(query)
         elif mode == "hybrid":
-            dense = [i for i, _ in self._dense_ranking(query)[:HYBRID_CANDIDATES]]
-            sparse = [i for i, _ in self._bm25_ranking(query)[:HYBRID_CANDIDATES]]
-            ranking = reciprocal_rank_fusion([dense, sparse])
+            ranking = self._hybrid_ranking(query)
+        elif mode == "rerank":
+            ranking = self._reranked(query)
         else:
             raise ValueError(f"Unknown retrieval mode: {mode!r}")
         return [SearchResult(chunk=self.chunks[i], score=s) for i, s in ranking[:k]]
@@ -127,6 +141,19 @@ class DocumentIndex:
         order = np.argsort(-scores, kind="stable")
         return [(int(i), float(scores[i])) for i in order]
 
+    def _hybrid_ranking(self, query: str) -> list[tuple[int, float]]:
+        dense = [i for i, _ in self._dense_ranking(query)[:HYBRID_CANDIDATES]]
+        sparse = [i for i, _ in self._bm25_ranking(query)[:HYBRID_CANDIDATES]]
+        return reciprocal_rank_fusion([dense, sparse])
+
+    def _reranked(self, query: str) -> list[tuple[int, float]]:
+        if self.reranker is None:
+            raise ValueError("Retrieval mode 'rerank' needs a reranker; none is configured.")
+        candidates = [i for i, _ in self._hybrid_ranking(query)[:RERANK_CANDIDATES]]
+        scores = self.reranker.score(query, [self.chunks[i].text for i in candidates])
+        # Stable sort, so ties keep their hybrid order.
+        return sorted(zip(candidates, scores, strict=True), key=lambda pair: -pair[1])
+
     def _bm25_ranking(self, query: str) -> list[tuple[int, float]]:
         tokens = tokenize(query)
         if self._bm25 is None or not tokens:
@@ -149,7 +176,9 @@ class DocumentIndex:
         )
 
     @classmethod
-    def load(cls, directory: Path, embedder: Embedder) -> DocumentIndex:
+    def load(
+        cls, directory: Path, embedder: Embedder, reranker: Reranker | None = None
+    ) -> DocumentIndex:
         directory = Path(directory)
         chunks_path = directory / CHUNKS_FILE
         if not chunks_path.exists():
@@ -166,11 +195,15 @@ class DocumentIndex:
             )
         chunks = [Chunk.model_validate(c) for c in payload["chunks"]]
         vectors = np.load(directory / VECTORS_FILE)
-        return cls(chunks, vectors, embedder)
+        return cls(chunks, vectors, embedder, reranker)
 
 
 def index_directory(
-    root: Path, embedder: Embedder, chunk_size: int = 800, overlap: int = 150
+    root: Path,
+    embedder: Embedder,
+    chunk_size: int = 800,
+    overlap: int = 150,
+    reranker: Reranker | None = None,
 ) -> DocumentIndex:
     pages = load_directory(root)
-    return DocumentIndex.build(chunk_pages(pages, chunk_size, overlap), embedder)
+    return DocumentIndex.build(chunk_pages(pages, chunk_size, overlap), embedder, reranker)

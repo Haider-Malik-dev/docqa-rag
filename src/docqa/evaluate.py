@@ -78,8 +78,8 @@ def evaluate(
     if not answerable:
         raise ValueError("No answerable questions to evaluate")
 
-    # The first search loads the embedding model; keep that out of the per-query
-    # timing.
+    # The first search loads the embedding (or reranking) model; keep that out of
+    # the per-query timing.
     index.search(answerable[0].question, k=1, mode=mode)
 
     hits_1 = hits_5 = 0

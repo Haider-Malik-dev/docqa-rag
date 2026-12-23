@@ -19,3 +19,8 @@ def test_gate_is_off_by_default_for_other_embedding_models(monkeypatch):
 def test_gate_threshold_from_env(monkeypatch, value, expected):
     monkeypatch.setenv("DOCQA_MIN_SIMILARITY", value)
     assert Settings.from_env().min_similarity == expected
+
+
+def test_rerank_model_from_env(monkeypatch):
+    monkeypatch.setenv("DOCQA_RERANK_MODEL", "Xenova/ms-marco-MiniLM-L-12-v2")
+    assert Settings.from_env().rerank_model == "Xenova/ms-marco-MiniLM-L-12-v2"

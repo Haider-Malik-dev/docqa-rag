@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-RetrievalMode = Literal["dense", "bm25", "hybrid"]
+RetrievalMode = Literal["dense", "bm25", "hybrid", "rerank"]
 
 
 class Page(BaseModel):

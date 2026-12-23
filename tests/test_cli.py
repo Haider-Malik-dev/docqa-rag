@@ -5,14 +5,15 @@ from typer.testing import CliRunner
 
 from docqa import cli
 from docqa.llm import LLM
-from tests.fakes import FakeAnthropic, HashingEmbedder, fake_reply
+from tests.fakes import FakeAnthropic, HashingEmbedder, OverlapReranker, fake_reply
 
 runner = CliRunner()
 
 
 @pytest.fixture(autouse=True)
-def _hashing_embedder(monkeypatch):
+def _offline_models(monkeypatch):
     monkeypatch.setattr(cli, "make_embedder", lambda settings: HashingEmbedder())
+    monkeypatch.setattr(cli, "make_reranker", lambda settings: OverlapReranker())
 
 
 @pytest.fixture
@@ -68,8 +69,9 @@ def test_eval_reports_all_modes(index_dir, tmp_path):
         cli.app, ["eval", "--questions", str(questions), "--index-dir", str(index_dir)]
     )
     assert result.exit_code == 0, result.output
-    for mode in ("dense", "bm25", "hybrid"):
+    for mode in ("dense", "bm25", "hybrid", "rerank"):
         assert f"\n{mode}" in result.output
+    assert "reranker: test/overlap" in result.output
     # No unanswerable questions in the file, so there is nothing to report for the gate.
     assert "answerability gate" not in result.output
 

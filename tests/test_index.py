@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from docqa.index import (
+    RERANK_CANDIDATES,
     DocumentIndex,
     IndexMismatchError,
     index_directory,
@@ -9,7 +10,7 @@ from docqa.index import (
     reciprocal_rank_fusion,
 )
 from docqa.models import Chunk
-from tests.fakes import HashingEmbedder
+from tests.fakes import HashingEmbedder, OverlapReranker
 
 CHUNKS = [
     Chunk(
@@ -36,10 +37,61 @@ def index():
     return DocumentIndex.build(CHUNKS, HashingEmbedder())
 
 
-@pytest.mark.parametrize("mode", ["dense", "bm25", "hybrid"])
-def test_each_mode_ranks_the_obvious_chunk_first(index, mode):
-    results = index.search("how many days of annual leave do employees get", k=3, mode=mode)
+@pytest.fixture
+def reranked_index():
+    return DocumentIndex.build(CHUNKS, HashingEmbedder(), reranker=OverlapReranker())
+
+
+@pytest.mark.parametrize("mode", ["dense", "bm25", "hybrid", "rerank"])
+def test_each_mode_ranks_the_obvious_chunk_first(reranked_index, mode):
+    results = reranked_index.search(
+        "how many days of annual leave do employees get", k=3, mode=mode
+    )
     assert results[0].chunk.chunk_id == "leave.md#0"
+
+
+class _PreferChunk:
+    """A reranker that scores one chunk's text highest, whatever the query."""
+
+    model_name = "test/prefer"
+
+    def __init__(self, text: str):
+        self.text = text
+
+    def score(self, query, texts):
+        return [1.0 if t == self.text else 0.0 for t in texts]
+
+
+def test_rerank_orders_by_reranker_score_and_reports_it():
+    target = CHUNKS[2]
+    index = DocumentIndex.build(CHUNKS, HashingEmbedder(), reranker=_PreferChunk(target.text))
+
+    results = index.search("annual leave per year", k=3, mode="rerank")
+
+    assert results[0].chunk.chunk_id == target.chunk_id
+    assert results[0].score == 1.0
+    # Ties keep the hybrid order, which puts the leave chunk first among the rest.
+    assert results[1].chunk.chunk_id == "leave.md#0"
+
+
+def test_rerank_only_scores_the_top_candidates():
+    chunks = [
+        Chunk(chunk_id=f"f.md#{i}", source="f.md", text=f"policy number {i} about leave")
+        for i in range(RERANK_CANDIDATES + 15)
+    ]
+    reranker = OverlapReranker()
+    index = DocumentIndex.build(chunks, HashingEmbedder(), reranker=reranker)
+
+    results = index.search("leave policy", k=5, mode="rerank")
+
+    assert len(results) == 5
+    ((_, scored),) = reranker.calls
+    assert len(scored) == RERANK_CANDIDATES
+
+
+def test_rerank_without_a_reranker_raises(index):
+    with pytest.raises(ValueError, match="reranker"):
+        index.search("leave", mode="rerank")
 
 
 def test_best_similarity_is_the_top_dense_score(index):

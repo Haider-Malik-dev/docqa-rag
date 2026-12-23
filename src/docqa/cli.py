@@ -12,9 +12,10 @@ import typer
 from docqa.config import Settings
 from docqa.embeddings import Embedder, FastEmbedEmbedder
 from docqa.evaluate import GateReport, evaluate, evaluate_gate, load_questions
-from docqa.index import DocumentIndex, IndexMismatchError, index_directory
+from docqa.index import RERANK_CANDIDATES, DocumentIndex, IndexMismatchError, index_directory
 from docqa.llm import LLM, LLMError
 from docqa.qa import answer_question
+from docqa.rerank import FastEmbedReranker, Reranker
 
 app = typer.Typer(
     help="Ask questions about a folder of PDFs, Markdown and text files.",
@@ -27,6 +28,7 @@ class Mode(StrEnum):
     dense = "dense"
     bm25 = "bm25"
     hybrid = "hybrid"
+    rerank = "rerank"
 
 
 IndexDirOption = Annotated[
@@ -38,6 +40,11 @@ TopKOption = Annotated[int, typer.Option("--k", "-k", min=1, help="Passages to r
 
 def make_embedder(settings: Settings) -> Embedder:
     return FastEmbedEmbedder(settings.embed_model, settings.embed_cache_dir)
+
+
+def make_reranker(settings: Settings) -> Reranker:
+    # Loads lazily, so commands that never use --mode rerank don't download it.
+    return FastEmbedReranker(settings.rerank_model, settings.embed_cache_dir)
 
 
 @app.callback()
@@ -136,8 +143,9 @@ def eval_command(
     n_answerable = sum(q.answerable for q in items)
     typer.echo(
         f"{len(items)} questions ({n_answerable} answerable, {len(items) - n_answerable} "
-        f"unanswerable) | {len(index.sources)} files, {len(index)} chunks | "
-        f"embeddings: {index.embedder.model_name}\n"
+        f"unanswerable) | {len(index.sources)} files, {len(index)} chunks\n"
+        f"embeddings: {index.embedder.model_name} | "
+        f"reranker: {_reranker_name(index)} on the hybrid top {RERANK_CANDIDATES}\n"
     )
     typer.echo(f"{'mode':<8}{'hit@1':>8}{'hit@5':>8}{'MRR@10':>9}{'ms/query':>10}")
     reports = [evaluate(index, items, mode.value) for mode in Mode]
@@ -187,10 +195,16 @@ def _print_gate(gate: GateReport) -> None:
         )
 
 
+def _reranker_name(index: DocumentIndex) -> str:
+    return index.reranker.model_name if index.reranker else "none"
+
+
 def _load_index(index_dir: Path | None) -> DocumentIndex:
     settings = Settings.from_env()
     try:
-        return DocumentIndex.load(index_dir or settings.index_dir, make_embedder(settings))
+        return DocumentIndex.load(
+            index_dir or settings.index_dir, make_embedder(settings), make_reranker(settings)
+        )
     except (FileNotFoundError, IndexMismatchError) as exc:
         _fail(str(exc))
 

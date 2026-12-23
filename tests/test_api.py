@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from docqa.api import create_app
 from docqa.config import Settings
 from docqa.llm import LLM
-from tests.fakes import FakeAnthropic, HashingEmbedder, fake_reply
+from tests.fakes import FakeAnthropic, HashingEmbedder, OverlapReranker, fake_reply
 
 
 @pytest.fixture
@@ -15,7 +15,12 @@ def settings(tmp_path, handbook):
 
 
 def make_client(settings, fake=None):
-    app = create_app(settings, embedder=HashingEmbedder(), llm=LLM(client=fake or FakeAnthropic()))
+    app = create_app(
+        settings,
+        embedder=HashingEmbedder(),
+        llm=LLM(client=fake or FakeAnthropic()),
+        reranker=OverlapReranker(),
+    )
     return TestClient(app)
 
 
@@ -45,6 +50,21 @@ def test_ingest_then_ask(settings):
     body = response.json()
     assert body["supported"] is True
     assert body["citations"][0]["source"] == "oncall.md"
+
+
+def test_ask_with_rerank_mode(settings):
+    fake = FakeAnthropic(
+        fake_reply({"supported": True, "answer": "Within 5 minutes.", "citations": [1]})
+    )
+    client = make_client(settings, fake)
+    client.post("/ingest", json={"path": "docs"})
+
+    response = client.post(
+        "/ask", json={"question": "How fast must a SEV1 be acknowledged?", "mode": "rerank"}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["citations"][0]["source"] == "oncall.md"
 
 
 def test_ask_below_threshold_skips_the_model(tmp_path, handbook):

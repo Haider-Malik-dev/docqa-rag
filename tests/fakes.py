@@ -71,6 +71,20 @@ class HashingEmbedder:
         return self._embed(text)
 
 
+class OverlapReranker:
+    """Scores a passage by the share of query terms it contains; records each call."""
+
+    model_name = "test/overlap"
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, list[str]]] = []
+
+    def score(self, query: str, texts: Sequence[str]) -> list[float]:
+        self.calls.append((query, list(texts)))
+        terms = set(tokenize(query))
+        return [len(terms & set(tokenize(t))) / max(len(terms), 1) for t in texts]
+
+
 def write_pdf(path: Path, page_texts: list[str]) -> None:
     """Write a minimal valid PDF with one line of Helvetica text per page."""
     first_page_id = 4
