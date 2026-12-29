@@ -4,7 +4,6 @@ import logging
 from pathlib import Path
 
 from pypdf import PdfReader
-from pypdf.errors import PdfReadError
 
 from docqa.models import Page
 
@@ -45,12 +44,14 @@ def load_file(path: Path, source: str | None = None) -> list[Page]:
 
 
 def _load_pdf(path: Path, source: str) -> list[Page]:
-    # One broken PDF shouldn't abort a whole ingest run, so log and move on.
+    # One broken PDF shouldn't abort a whole ingest run, so log and move on. The net is
+    # wide on purpose: besides PdfReadError, pypdf raises TypeError or AssertionError on
+    # some damaged files, and DependencyError on AES-encrypted ones.
     try:
         reader = PdfReader(path)
         texts = [page.extract_text() or "" for page in reader.pages]
-    except (PdfReadError, OSError, ValueError) as exc:
-        log.warning("Skipping %s: %s", path, exc)
+    except Exception as exc:
+        log.warning("Skipping %s: %s: %s", path, type(exc).__name__, exc)
         return []
 
     return [

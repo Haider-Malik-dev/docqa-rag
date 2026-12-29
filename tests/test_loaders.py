@@ -1,3 +1,5 @@
+import re
+
 import pytest
 
 from docqa.loaders import load_directory, load_file
@@ -39,6 +41,22 @@ def test_broken_pdf_is_skipped_not_fatal(tmp_path, caplog):
 
     assert [p.source for p in pages] == ["ok.md"]
     assert "broken.pdf" in caplog.text
+
+
+def test_damaged_pdf_that_crashes_the_parser_is_skipped(tmp_path, caplog):
+    # The page tree is fine but a stream has no length. pypdf raises a TypeError for
+    # this one, not a PdfReadError.
+    write_pdf(tmp_path / "damaged.pdf", ["Some text"])
+    data = (tmp_path / "damaged.pdf").read_bytes()
+    damaged = re.sub(rb"/Length \d+", b"/Length null", data)
+    assert damaged != data
+    (tmp_path / "damaged.pdf").write_bytes(damaged)
+    (tmp_path / "ok.md").write_text("Fine.", encoding="utf-8")
+
+    pages = load_directory(tmp_path)
+
+    assert [p.source for p in pages] == ["ok.md"]
+    assert "damaged.pdf" in caplog.text
 
 
 def test_missing_directory_raises(tmp_path):

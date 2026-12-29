@@ -382,7 +382,8 @@ CI runs the same on Python 3.12 and 3.13.
 - Ingest rebuilds the whole index. Incremental updates would need per-file content
   hashes and deleting stale chunks.
 - PDFs are read with `pypdf` text extraction only: no OCR for scanned pages, and
-  tables come out as loose text.
+  tables come out as loose text. A PDF that `pypdf` can't read is skipped with a
+  warning. That includes AES-encrypted files unless `cryptography` is installed.
 - The similarity threshold is one number, picked on the same 40 questions it's scored
   on, and the two groups overlap: 2 of 10 unanswerable questions get through and 1 of
   30 answerable ones is refused. It's tuned for bge-small-en-v1.5 on this handbook; a
