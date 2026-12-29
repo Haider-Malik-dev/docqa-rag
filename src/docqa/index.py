@@ -21,6 +21,7 @@ CHUNKS_FILE = "chunks.json"
 # the advantage of rank 1 over rank 2 so neither retriever dominates.
 RRF_K = 60
 HYBRID_CANDIDATES = 50
+MIN_IDF = 0.01
 # The cross-encoder rescores this many hybrid results. Every eval question already
 # has its answer file in the hybrid top 5, so 20 leaves room without making each
 # query score dozens of passages on a CPU.
@@ -46,6 +47,20 @@ def normalize(vectors: np.ndarray) -> np.ndarray:
     vectors = np.asarray(vectors, dtype=np.float32)
     norms = np.linalg.norm(vectors, axis=-1, keepdims=True)
     return vectors / np.where(norms == 0, 1.0, norms)
+
+
+def _build_bm25(tokens: list[list[str]]) -> BM25Okapi | None:
+    # BM25Okapi divides by the number of distinct terms, so it needs at least one.
+    if not any(tokens):
+        return None
+    bm25 = BM25Okapi(tokens)
+    # Okapi's idf is zero or less for a term in at least half of the chunks. BM25Okapi
+    # raises negative values to a share of the average idf, but with one or two chunks the
+    # average isn't positive either. A score has to be above 0 to count as a match.
+    for term, idf in bm25.idf.items():
+        if idf <= 0:
+            bm25.idf[term] = MIN_IDF
+    return bm25
 
 
 def reciprocal_rank_fusion(
@@ -83,9 +98,7 @@ class DocumentIndex:
         self.vectors = normalize(vectors)
         self.embedder = embedder
         self.reranker = reranker
-        tokens = [tokenize(c.text) for c in chunks]
-        # BM25Okapi divides by the number of distinct terms, so it needs at least one.
-        self._bm25 = BM25Okapi(tokens) if any(tokens) else None
+        self._bm25 = _build_bm25([tokenize(c.text) for c in chunks])
         self._last_query: tuple[str, np.ndarray] | None = None
 
     @classmethod

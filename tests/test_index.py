@@ -150,6 +150,16 @@ def test_chunks_without_any_words_can_be_indexed():
     assert built.search("anything", mode="bm25") == []
 
 
+@pytest.mark.parametrize("size", [1, 2])
+def test_bm25_finds_matches_in_a_very_small_index(size):
+    # With one or two chunks, Okapi's idf is zero or negative for every term, and the
+    # matching chunk used to be dropped as a non-match.
+    built = DocumentIndex.build(CHUNKS[:size], HashingEmbedder())
+    results = built.search("annual leave", mode="bm25")
+    assert [r.chunk.chunk_id for r in results] == ["leave.md#0"]
+    assert built.search("parking", mode="bm25") == []
+
+
 def test_bm25_with_only_stopwords_returns_nothing(index):
     assert index.search("what is the", mode="bm25") == []
 
