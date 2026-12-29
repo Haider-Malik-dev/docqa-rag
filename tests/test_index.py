@@ -8,6 +8,7 @@ from docqa.index import (
     index_directory,
     normalize,
     reciprocal_rank_fusion,
+    tokenize,
 )
 from docqa.models import Chunk
 from tests.fakes import HashingEmbedder, OverlapReranker
@@ -124,6 +125,29 @@ def test_gate_and_search_embed_the_query_once():
 def test_bm25_only_returns_chunks_sharing_a_term(index):
     results = index.search("SEV1 acknowledged", k=3, mode="bm25")
     assert [r.chunk.chunk_id for r in results] == ["oncall.md#0"]
+
+
+def test_documents_in_other_scripts_can_be_indexed_and_searched():
+    # Only a-z and 0-9 used to count as words, so an all-Cyrillic folder had no terms at
+    # all and building the BM25 index failed with a ZeroDivisionError.
+    texts = ["Отпуск составляет двадцать пять дней.", "Больничный оплачивается полностью."]
+    chunks = [Chunk(chunk_id=f"hr.md#{i}", source="hr.md", text=t) for i, t in enumerate(texts)]
+    built = DocumentIndex.build([*chunks, *CHUNKS], HashingEmbedder())
+
+    results = built.search("сколько дней отпуск", mode="bm25")
+    assert [r.chunk.chunk_id for r in results] == ["hr.md#0"]
+    assert len(DocumentIndex.build(chunks, HashingEmbedder())) == 2
+
+
+def test_accented_words_are_not_split():
+    assert tokenize("Café résumé, SEV1!") == ["café", "résumé", "sev1"]
+
+
+def test_chunks_without_any_words_can_be_indexed():
+    built = DocumentIndex.build(
+        [Chunk(chunk_id="a.md#0", source="a.md", text="--- * ---")], HashingEmbedder()
+    )
+    assert built.search("anything", mode="bm25") == []
 
 
 def test_bm25_with_only_stopwords_returns_nothing(index):

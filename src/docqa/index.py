@@ -26,7 +26,8 @@ HYBRID_CANDIDATES = 50
 # query score dozens of passages on a CPU.
 RERANK_CANDIDATES = 20
 
-_TOKEN = re.compile(r"[a-z0-9]+")
+# Runs of letters and digits in any script.
+_TOKEN = re.compile(r"[^\W_]+")
 _STOPWORDS = frozenset(
     "a an and are as at be by can do does for from how i if in is it me my of on "
     "or should that the this to was what when where which who why will with you your".split()
@@ -82,7 +83,9 @@ class DocumentIndex:
         self.vectors = normalize(vectors)
         self.embedder = embedder
         self.reranker = reranker
-        self._bm25 = BM25Okapi([tokenize(c.text) for c in chunks]) if chunks else None
+        tokens = [tokenize(c.text) for c in chunks]
+        # BM25Okapi divides by the number of distinct terms, so it needs at least one.
+        self._bm25 = BM25Okapi(tokens) if any(tokens) else None
         self._last_query: tuple[str, np.ndarray] | None = None
 
     @classmethod
