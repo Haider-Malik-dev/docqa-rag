@@ -18,6 +18,16 @@ def test_loads_markdown_and_text_with_relative_sources(tmp_path):
     assert pages[1].text == "Plain notes."
 
 
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "utf-16", "cp1252"])
+def test_text_files_saved_by_windows_editors_are_decoded(tmp_path, encoding):
+    # Windows PowerShell's `>` writes UTF-16 and Notepad's "ANSI" is cp1252. Both used to be
+    # indexed as mostly unreadable characters.
+    text = "Café allowance: £45 per month.\n\nClaim it by the 5th."
+    (tmp_path / "notes.txt").write_text(text, encoding=encoding)
+
+    assert [p.text for p in load_directory(tmp_path)] == [text]
+
+
 def test_empty_text_file_is_skipped(tmp_path):
     (tmp_path / "empty.md").write_text("  \n", encoding="utf-8")
     assert load_directory(tmp_path) == []

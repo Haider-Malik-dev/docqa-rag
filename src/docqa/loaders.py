@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import codecs
 import logging
 from pathlib import Path
 
@@ -38,9 +39,21 @@ def load_file(path: Path, source: str | None = None) -> list[Page]:
     if suffix == ".pdf":
         return _load_pdf(path, source)
     if suffix in TEXT_SUFFIXES:
-        text = path.read_text(encoding="utf-8", errors="replace")
+        text = _read_text(path)
         return [Page(source=source, text=text)] if text.strip() else []
     raise ValueError(f"Unsupported file type: {path.suffix}")
+
+
+def _read_text(path: Path) -> str:
+    """Read UTF-8, or one of the other two encodings Windows editors and shells write."""
+    with path.open("rb") as file:
+        start = file.read(2)
+    if start in (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE):
+        return path.read_text(encoding="utf-16", errors="replace")
+    try:
+        return path.read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError:
+        return path.read_text(encoding="cp1252", errors="replace")
 
 
 def _load_pdf(path: Path, source: str) -> list[Page]:
