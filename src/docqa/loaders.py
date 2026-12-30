@@ -53,7 +53,16 @@ def _read_text(path: Path) -> str:
     try:
         return path.read_text(encoding="utf-8-sig")
     except UnicodeDecodeError:
-        return path.read_text(encoding="cp1252", errors="replace")
+        pass
+    # A UTF-8 file with a few bad bytes, for example one cut off in the middle of a
+    # character, is still UTF-8. In a cp1252 file almost every accented letter is a bad byte.
+    text = path.read_text(encoding="utf-8-sig", errors="replace")
+    bad = text.count("\ufffd")
+    good = sum(not char.isascii() for char in text) - bad
+    if good > bad:
+        log.warning("%s has bytes that aren't valid UTF-8; %d were replaced", path, bad)
+        return text
+    return path.read_text(encoding="cp1252", errors="replace")
 
 
 def _without_half_characters(text: str) -> str:

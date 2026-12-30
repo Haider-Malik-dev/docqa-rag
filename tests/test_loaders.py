@@ -29,6 +29,16 @@ def test_text_files_saved_by_windows_editors_are_decoded(tmp_path, encoding):
     assert [p.text for p in load_directory(tmp_path)] == [text]
 
 
+def test_a_utf8_file_with_a_few_bad_bytes_is_still_read_as_utf8(tmp_path, caplog):
+    # A download that stopped in the middle of a character made the whole file unreadable:
+    # it was decoded as cp1252, so every Urdu word was indexed as "Ø³Ø§Ù„".
+    text = "سالانہ چھٹیاں پچیس دن ہیں\u06d4"
+    (tmp_path / "leave.txt").write_bytes(text.encode("utf-8")[:-1])
+
+    assert [p.text for p in load_directory(tmp_path)] == [text[:-1] + "\ufffd"]
+    assert "leave.txt" in caplog.text
+
+
 def test_empty_text_file_is_skipped(tmp_path):
     (tmp_path / "empty.md").write_text("  \n", encoding="utf-8")
     assert load_directory(tmp_path) == []
