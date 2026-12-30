@@ -1,9 +1,12 @@
+import json
+
 import numpy as np
 import pytest
 
 from docqa.index import (
     RERANK_CANDIDATES,
     DocumentIndex,
+    IndexDamagedError,
     IndexMismatchError,
     index_directory,
     normalize,
@@ -211,6 +214,66 @@ def test_load_with_different_embedding_model_fails(index, tmp_path):
 
 def test_load_missing_index_gives_helpful_error(tmp_path):
     with pytest.raises(FileNotFoundError, match="docqa ingest"):
+        DocumentIndex.load(tmp_path, HashingEmbedder())
+
+
+def test_an_interrupted_save_keeps_the_previous_index(index, tmp_path, monkeypatch):
+    # The vectors used to be overwritten first, so stopping before chunks.json was written
+    # left new vectors next to old chunks: with equal counts, every search result was wrong.
+    index.save(tmp_path)
+    newer = DocumentIndex.build(CHUNKS[::-1], HashingEmbedder())
+
+    def interrupted(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr("docqa.index.json.dumps", interrupted)
+        with pytest.raises(KeyboardInterrupt):
+            newer.save(tmp_path)
+
+    loaded = DocumentIndex.load(tmp_path, HashingEmbedder())
+    assert loaded.chunks == index.chunks
+    assert loaded.search("annual leave", mode="dense")[0].chunk.source == "leave.md"
+
+
+def test_saving_again_leaves_one_vectors_file(index, tmp_path):
+    index.save(tmp_path)
+    index.save(tmp_path)
+    assert len(list(tmp_path.iterdir())) == 2
+
+
+def test_an_index_saved_before_vectors_files_had_ids_still_loads(index, tmp_path):
+    np.save(tmp_path / "vectors.npy", index.vectors)
+    payload = {
+        "embedding_model": "test/hashing",
+        "chunks": [c.model_dump() for c in index.chunks],
+    }
+    (tmp_path / "chunks.json").write_text(json.dumps(payload), encoding="utf-8")
+
+    loaded = DocumentIndex.load(tmp_path, HashingEmbedder())
+    assert loaded.chunks == index.chunks
+
+    loaded.save(tmp_path)
+    assert not (tmp_path / "vectors.npy").exists()
+
+
+@pytest.mark.parametrize("damage", ["cut off", "no vectors", "empty vectors", "fewer chunks"])
+def test_a_damaged_index_is_reported(index, tmp_path, damage):
+    index.save(tmp_path)
+    chunks_path = tmp_path / "chunks.json"
+    text = chunks_path.read_text(encoding="utf-8")
+    if damage == "cut off":
+        chunks_path.write_text(text[: len(text) // 2], encoding="utf-8")
+    elif damage == "no vectors":
+        next(tmp_path.glob("*.npy")).unlink()
+    elif damage == "empty vectors":
+        next(tmp_path.glob("*.npy")).write_bytes(b"")
+    else:
+        payload = json.loads(text)
+        payload["chunks"].pop()
+        chunks_path.write_text(json.dumps(payload), encoding="utf-8")
+
+    with pytest.raises(IndexDamagedError, match="docqa ingest"):
         DocumentIndex.load(tmp_path, HashingEmbedder())
 
 

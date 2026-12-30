@@ -20,7 +20,7 @@ evaluation harness to check whether retrieval and the threshold are any good.
 flowchart LR
     subgraph ingest
         F[folder: .pdf .md .txt] --> L[loaders<br/>file + page] --> C[chunker] --> E[fastembed<br/>bge-small-en-v1.5]
-        E --> I[(.docqa_index<br/>vectors.npy + chunks.json)]
+        E --> I[(.docqa_index<br/>vectors + chunks.json)]
     end
     subgraph ask
         Q[question] --> G{"best cosine<br/>>= 0.65?"}
@@ -294,9 +294,10 @@ labelled answers or a model-graded eval, and an API key.
 
 **A numpy matrix instead of a vector database.** Embeddings are L2-normalised at
 write time, so cosine similarity is one matrix-vector product. The index is two
-files: `vectors.npy` and a `chunks.json` you can read. For a few thousand chunks
-this is fast enough and much easier to debug than a FAISS index or a hosted
-database. The cost is that search is O(n) and the whole index lives in memory;
+files: a `vectors-<id>.npy` and a `chunks.json` you can read. `chunks.json` names its
+vectors file and is replaced last, in one step, so an interrupted ingest leaves the
+previous index as it was. For a few thousand chunks this is fast enough and much
+easier to debug than a FAISS index or a hosted database. The cost is that search is O(n) and the whole index lives in memory;
 past a few hundred thousand chunks you'd want an approximate nearest-neighbour index.
 
 **Hybrid retrieval with reciprocal rank fusion.** Dense embeddings handle

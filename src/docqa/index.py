@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import uuid
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -14,8 +16,10 @@ from docqa.loaders import load_directory
 from docqa.models import Chunk, RetrievalMode, SearchResult
 from docqa.rerank import Reranker
 
-VECTORS_FILE = "vectors.npy"
 CHUNKS_FILE = "chunks.json"
+# Indexes saved before vectors files had an id in their name use plain vectors.npy.
+OLD_VECTORS_FILE = "vectors.npy"
+_VECTORS_NAME = re.compile(r"vectors(-[0-9a-f]{8})?\.npy")
 
 # 60 is the constant from the original RRF paper (Cormack et al., 2009); it damps
 # the advantage of rank 1 over rank 2 so neither retriever dominates.
@@ -36,6 +40,10 @@ _STOPWORDS = frozenset(
 
 
 class IndexMismatchError(RuntimeError):
+    pass
+
+
+class IndexDamagedError(RuntimeError):
     pass
 
 
@@ -182,14 +190,21 @@ class DocumentIndex:
     def save(self, directory: Path) -> None:
         directory = Path(directory)
         directory.mkdir(parents=True, exist_ok=True)
-        np.save(directory / VECTORS_FILE, self.vectors)
+        # chunks.json names the vectors file it belongs to and is replaced last, in one step,
+        # so a save that is interrupted leaves the previous index as it was.
+        vectors_file = f"vectors-{uuid.uuid4().hex[:8]}.npy"
+        np.save(directory / vectors_file, self.vectors)
         payload = {
             "embedding_model": self.embedder.model_name,
+            "vectors": vectors_file,
             "chunks": [c.model_dump() for c in self.chunks],
         }
-        (directory / CHUNKS_FILE).write_text(
-            json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8"
-        )
+        unfinished = directory / f"{CHUNKS_FILE}.tmp"
+        unfinished.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+        os.replace(unfinished, directory / CHUNKS_FILE)
+        for path in directory.iterdir():
+            if path.name != vectors_file and _VECTORS_NAME.fullmatch(path.name):
+                path.unlink(missing_ok=True)
 
     @classmethod
     def load(
@@ -201,16 +216,24 @@ class DocumentIndex:
             raise FileNotFoundError(
                 f"No index found in {directory}. Run `docqa ingest <folder>` first."
             )
-        payload = json.loads(chunks_path.read_text(encoding="utf-8"))
+        try:
+            payload = json.loads(chunks_path.read_text(encoding="utf-8"))
+            built_with = payload["embedding_model"]
+            chunks = [Chunk.model_validate(c) for c in payload["chunks"]]
+            vectors = np.load(directory / payload.get("vectors", OLD_VECTORS_FILE))
+            if len(chunks) != len(vectors):
+                raise ValueError(f"{len(chunks)} chunks but {len(vectors)} vectors")
+        except (OSError, EOFError, ValueError, KeyError, TypeError) as exc:
+            raise IndexDamagedError(
+                f"The index in {directory} is damaged. Re-run `docqa ingest`."
+            ) from exc
         # Query vectors from a different model live in a different space, so
         # searching would silently return nonsense rather than fail.
-        if payload["embedding_model"] != embedder.model_name:
+        if built_with != embedder.model_name:
             raise IndexMismatchError(
-                f"Index was built with {payload['embedding_model']!r} but the current "
+                f"Index was built with {built_with!r} but the current "
                 f"embedder is {embedder.model_name!r}. Re-run `docqa ingest`."
             )
-        chunks = [Chunk.model_validate(c) for c in payload["chunks"]]
-        vectors = np.load(directory / VECTORS_FILE)
         return cls(chunks, vectors, embedder, reranker)
 
 

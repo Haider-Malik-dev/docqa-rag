@@ -13,7 +13,13 @@ import typer
 from docqa.config import Settings
 from docqa.embeddings import Embedder, FastEmbedEmbedder
 from docqa.evaluate import GateReport, evaluate, evaluate_gate, load_questions
-from docqa.index import RERANK_CANDIDATES, DocumentIndex, IndexMismatchError, index_directory
+from docqa.index import (
+    RERANK_CANDIDATES,
+    DocumentIndex,
+    IndexDamagedError,
+    IndexMismatchError,
+    index_directory,
+)
 from docqa.llm import LLM, LLMError
 from docqa.qa import answer_question
 from docqa.rerank import FastEmbedReranker, Reranker
@@ -213,7 +219,7 @@ def _load_index(index_dir: Path | None) -> DocumentIndex:
         return DocumentIndex.load(
             index_dir or settings.index_dir, make_embedder(settings), make_reranker(settings)
         )
-    except (FileNotFoundError, IndexMismatchError) as exc:
+    except (FileNotFoundError, IndexDamagedError, IndexMismatchError) as exc:
         _fail(str(exc))
 
 

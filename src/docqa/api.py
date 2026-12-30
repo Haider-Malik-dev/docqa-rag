@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from docqa import __version__
 from docqa.config import Settings
 from docqa.embeddings import Embedder, FastEmbedEmbedder
-from docqa.index import DocumentIndex, IndexMismatchError, index_directory
+from docqa.index import DocumentIndex, IndexDamagedError, IndexMismatchError, index_directory
 from docqa.llm import LLM, LLMError
 from docqa.models import Answer, RetrievalMode
 from docqa.qa import answer_question
@@ -127,7 +127,7 @@ def _try_load_index(
         return DocumentIndex.load(directory, embedder, reranker)
     except FileNotFoundError:
         return None
-    except IndexMismatchError as exc:
+    except (IndexDamagedError, IndexMismatchError) as exc:
         log.warning("Ignoring existing index: %s", exc)
         return None
 

@@ -87,6 +87,15 @@ def test_index_survives_restart(settings):
     assert health["sources"] == ["expenses.pdf", "leave.md", "oncall.md"]
 
 
+def test_starts_with_a_damaged_index_and_can_rebuild_it(settings):
+    make_client(settings).post("/ingest", json={"path": "docs"})
+    (settings.index_dir / "chunks.json").write_text('{"embedding_model": "te', encoding="utf-8")
+
+    client = make_client(settings)
+    assert client.get("/health").json()["index_loaded"] is False
+    assert client.post("/ingest", json={"path": "docs"}).status_code == 200
+
+
 @pytest.mark.parametrize("path", ["..", "../..", "/etc", "docs/../../"])
 def test_ingest_refuses_paths_outside_root(settings, path):
     response = make_client(settings).post("/ingest", json={"path": path})
