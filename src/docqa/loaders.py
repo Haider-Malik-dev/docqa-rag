@@ -28,7 +28,7 @@ def load_directory(root: Path) -> list[Page]:
     for path in sorted(root.rglob("*")):
         if not path.is_file() or path.suffix.lower() not in SUPPORTED_SUFFIXES:
             continue
-        source = path.relative_to(root).as_posix()
+        source = _without_half_characters(path.relative_to(root).as_posix())
         pages.extend(load_file(path, source))
     return pages
 
@@ -56,13 +56,22 @@ def _read_text(path: Path) -> str:
         return path.read_text(encoding="cp1252", errors="replace")
 
 
+def _without_half_characters(text: str) -> str:
+    """Replace lone UTF-16 surrogates, which can't be embedded or saved, with U+FFFD.
+
+    Some PDFs map a symbol to half of a surrogate pair, and Python reads a file name that
+    isn't valid UTF-8 as one. Two halves next to each other are joined.
+    """
+    return text.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
+
+
 def _load_pdf(path: Path, source: str) -> list[Page]:
     # One broken PDF shouldn't abort a whole ingest run, so log and move on. The net is
     # wide on purpose: besides PdfReadError, pypdf raises TypeError or AssertionError on
     # some damaged files, and DependencyError on AES-encrypted ones.
     try:
         reader = PdfReader(path)
-        texts = [page.extract_text() or "" for page in reader.pages]
+        texts = [_without_half_characters(page.extract_text() or "") for page in reader.pages]
     except Exception as exc:
         log.warning("Skipping %s: %s: %s", path, type(exc).__name__, exc)
         return []

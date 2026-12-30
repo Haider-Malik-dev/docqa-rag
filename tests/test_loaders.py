@@ -2,8 +2,9 @@ import re
 
 import pytest
 
+from docqa.index import DocumentIndex, index_directory
 from docqa.loaders import load_directory, load_file
-from tests.fakes import write_pdf
+from tests.fakes import HashingEmbedder, write_pdf
 
 
 def test_loads_markdown_and_text_with_relative_sources(tmp_path):
@@ -54,6 +55,23 @@ def test_scanned_pdf_without_text_is_named_in_a_warning(tmp_path, caplog):
     assert [p.source for p in pages] == ["policy.pdf"]
     assert "scan.pdf" in caplog.text
     assert "policy.pdf" not in caplog.text
+
+
+def test_half_a_character_does_not_stop_the_ingest(tmp_path):
+    # One such PDF, or one such file name, used to end the ingest of the whole folder with a
+    # UnicodeEncodeError.
+    write_pdf(tmp_path / "leave.pdf", ["25 days !"], exclamation_mark="D83D")
+    write_pdf(tmp_path / "whole.pdf", ["25 days !"], exclamation_mark="D83DDE00")
+    (tmp_path / "caf\udce9.md").write_text("Lunch is free.", encoding="utf-8")
+
+    index_directory(tmp_path, HashingEmbedder()).save(tmp_path / "index")
+
+    saved = DocumentIndex.load(tmp_path / "index", HashingEmbedder())
+    assert {c.source: c.text for c in saved.chunks} == {
+        "caf\ufffd.md": "Lunch is free.",
+        "leave.pdf": "25 days \ufffd",
+        "whole.pdf": "25 days \N{GRINNING FACE}",
+    }
 
 
 def test_broken_pdf_is_skipped_not_fatal(tmp_path, caplog):

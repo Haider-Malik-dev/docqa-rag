@@ -85,8 +85,12 @@ class OverlapReranker:
         return [len(terms & set(tokenize(t))) / max(len(terms), 1) for t in texts]
 
 
-def write_pdf(path: Path, page_texts: list[str]) -> None:
-    """Write a minimal valid PDF with one line of Helvetica text per page."""
+def write_pdf(path: Path, page_texts: list[str], exclamation_mark: str | None = None) -> None:
+    """Write a minimal valid PDF with one line of Helvetica text per page.
+
+    `exclamation_mark` is the UTF-16 code, in hex, that the font's ToUnicode table gives
+    for "!". Real PDFs use such tables for symbols and ligatures.
+    """
     first_page_id = 4
     page_ids = [first_page_id + 2 * i for i in range(len(page_texts))]
     kids = " ".join(f"{pid} 0 R" for pid in page_ids)
@@ -95,6 +99,9 @@ def write_pdf(path: Path, page_texts: list[str]) -> None:
         f"<< /Type /Pages /Kids [{kids}] /Count {len(page_ids)} >>".encode(),
         b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
     ]
+    if exclamation_mark:
+        table_id = first_page_id + 2 * len(page_texts)
+        objects[2] = objects[2].replace(b" >>", f" /ToUnicode {table_id} 0 R >>".encode())
     for page_id, text in zip(page_ids, page_texts, strict=True):
         objects.append(
             (
@@ -104,6 +111,12 @@ def write_pdf(path: Path, page_texts: list[str]) -> None:
         )
         stream = f"BT /F1 12 Tf 72 720 Td ({text}) Tj ET".encode()
         objects.append(f"<< /Length {len(stream)} >>\nstream\n".encode() + stream + b"\nendstream")
+    if exclamation_mark:
+        table = (
+            "begincmap\n1 begincodespacerange\n<00> <FF>\nendcodespacerange\n"
+            f"1 beginbfchar\n<21> <{exclamation_mark}>\nendbfchar\nendcmap"
+        ).encode()
+        objects.append(f"<< /Length {len(table)} >>\nstream\n".encode() + table + b"\nendstream")
 
     out = bytearray(b"%PDF-1.4\n")
     offsets = []
