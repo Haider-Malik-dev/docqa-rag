@@ -5,6 +5,7 @@ import json
 import os
 import re
 import time
+import unicodedata
 import uuid
 from collections.abc import Sequence
 from pathlib import Path
@@ -36,8 +37,12 @@ MIN_IDF = 0.01
 # query score dozens of passages on a CPU.
 RERANK_CANDIDATES = 20
 
-# Runs of letters and digits in any script.
-_TOKEN = re.compile(r"[^\W_]+")
+# Runs of letters and digits in any script. The vowel signs of Hindi, Bengali, Thai and
+# other scripts are marks, which \w leaves out, so they are listed: a word goes on after one.
+_MARKS = "".join(c for c in map(chr, range(0x300, 0x2000)) if unicodedata.category(c)[0] == "M")
+_TOKEN = re.compile(rf"[^\W_]+(?:[{_MARKS}]+[^\W_]*)*")
+# Arabic and Urdu short vowels and the stretching bar: optional, and left out of most text.
+_OPTIONAL = dict.fromkeys([*range(0x64B, 0x653), 0x670, 0x640])
 _STOPWORDS = frozenset(
     "a an and are as at be by can do does for from how i if in is it me my of on "
     "or should that the this to was what when where which who why will with you your".split()
@@ -53,7 +58,10 @@ class IndexDamagedError(RuntimeError):
 
 
 def tokenize(text: str) -> list[str]:
-    return [t for t in _TOKEN.findall(text.lower()) if t not in _STOPWORDS]
+    # NFKC gives a word the same characters however it was stored: PDFs often hold "office"
+    # with a single "ffi" ligature, and macOS writes "é" as "e" plus an accent.
+    text = unicodedata.normalize("NFKC", text).translate(_OPTIONAL).lower()
+    return [t for t in _TOKEN.findall(text) if t not in _STOPWORDS]
 
 
 def normalize(vectors: np.ndarray) -> np.ndarray:

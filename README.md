@@ -309,7 +309,9 @@ past a few hundred thousand chunks you'd want an approximate nearest-neighbour i
 
 **Hybrid retrieval with reciprocal rank fusion.** Dense embeddings handle
 paraphrases; BM25 handles exact tokens like "SEV1", product names and numbers that
-small embedding models blur together. RRF merges the two ranked lists using ranks
+small embedding models blur together. Before words are compared, ligatures, separate
+accents, full-width letters and optional Arabic vowel marks are evened out, so "office"
+still matches when a PDF stores its "ffi" as one character. RRF merges the two ranked lists using ranks
 only (`1 / (60 + rank)`), so there's no need to calibrate cosine similarities against
 BM25 scores. The trade-off is that it ignores how confident each retriever is. On
 the sample handbook it doesn't beat BM25 alone (see the eval above). It's still the

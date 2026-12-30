@@ -154,6 +154,30 @@ def test_chunks_without_any_words_can_be_indexed():
     assert built.search("anything", mode="bm25") == []
 
 
+@pytest.mark.parametrize(
+    ("in_document", "in_query"),
+    [
+        ("The o\ufb03ce \ufb01le", "office"),  # ligatures, common in text taken from PDFs
+        ("Cafe\u0301 allowance", "Caf\u00e9"),  # an accent stored as a separate character
+        ("\u0627\u0650\u0633 \u0633\u0627\u0644", "\u0627\u0633"),  # Urdu with a short vowel
+        ("Room \uff12\uff13", "23"),  # full-width digits
+    ],
+)
+def test_bm25_matches_a_word_stored_in_another_way(in_document, in_query):
+    chunks = [
+        Chunk(chunk_id="a.md#0", source="a.md", text=in_document),
+        Chunk(chunk_id="b.md#0", source="b.md", text="Laptops are encrypted."),
+    ]
+    results = DocumentIndex.build(chunks, HashingEmbedder()).search(in_query, mode="bm25")
+    assert [r.chunk.source for r in results] == ["a.md"]
+
+
+def test_words_are_not_cut_at_their_vowel_signs():
+    # Hindi for "holiday" used to come out as three single letters, so nearly every Hindi
+    # text matched every other.
+    assert tokenize("छुट्टी नीति") == ["छुट्टी", "नीति"]
+
+
 @pytest.mark.parametrize("size", [1, 2])
 def test_bm25_finds_matches_in_a_very_small_index(size):
     # With one or two chunks, Okapi's idf is zero or negative for every term, and the
