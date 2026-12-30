@@ -3,7 +3,7 @@
 ![Python](https://img.shields.io/badge/python-3.12%20%7C%203.13-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
-Ask questions about a folder of PDFs, Markdown and text files and get short answers
+Ask questions about a folder of PDFs, Word, Markdown and text files and get short answers
 from Claude that cite the file and page they came from. If nothing in the documents
 is close to the question, or the retrieved passages don't contain the answer, it says
 so instead of guessing.
@@ -19,7 +19,7 @@ evaluation harness to check whether retrieval and the threshold are any good.
 ```mermaid
 flowchart LR
     subgraph ingest
-        F[folder: .pdf .md .txt] --> L[loaders<br/>file + page] --> C[chunker] --> E[fastembed<br/>bge-small-en-v1.5]
+        F[folder: .pdf .docx .md .txt] --> L[loaders<br/>file + page] --> C[chunker] --> E[fastembed<br/>bge-small-en-v1.5]
         E --> I[(.docqa_index<br/>vectors + chunks.json)]
     end
     subgraph ask
@@ -39,7 +39,8 @@ flowchart LR
 
 | Module | Responsibility |
 | --- | --- |
-| `loaders.py` | Walk a folder; one `Page` per PDF page (1-based) or per text file |
+| `loaders.py` | Walk a folder; one `Page` per PDF page (1-based) or per other file |
+| `word.py` | Paragraphs and tables of a `.docx` file, read with the standard library |
 | `chunking.py` | Sentence-aware packing up to `chunk_size` chars with sentence overlap |
 | `embeddings.py` | `Embedder` protocol and the fastembed implementation |
 | `index.py` | Normalised numpy matrix + JSON metadata, BM25, reciprocal rank fusion, rerank mode |
@@ -397,6 +398,9 @@ CI runs the same on Python 3.12 and 3.13.
   tables come out as loose text. A PDF that `pypdf` can't read, or that has no text
   in it, is skipped with a warning. That includes AES-encrypted files unless
   `cryptography` is installed.
+- Word documents are cited by file only, because a `.docx` has no fixed pages. Headers,
+  footers, footnotes, comments and tracked deletions are left out. A password-protected
+  or damaged one is skipped with a warning. The older `.doc` format isn't read.
 - The similarity threshold is one number, picked on the same 40 questions it's scored
   on, and the two groups overlap: 2 of 10 unanswerable questions get through and 1 of
   30 answerable ones is refused. It's tuned for bge-small-en-v1.5 on this handbook; a

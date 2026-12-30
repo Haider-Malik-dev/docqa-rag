@@ -94,7 +94,7 @@ def create_app(
                 previous=state.index,
             )
             if len(index) == 0:
-                raise HTTPException(422, "No .pdf, .md or .txt files with text found there.")
+                raise HTTPException(422, "No .pdf, .docx, .md or .txt files with text found there.")
             index.save(settings.index_dir)
             # Swapping the reference is atomic, so in-flight /ask requests keep
             # using the old index until they finish.

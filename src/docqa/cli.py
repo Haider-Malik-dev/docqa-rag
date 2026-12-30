@@ -26,7 +26,7 @@ from docqa.qa import answer_question
 from docqa.rerank import FastEmbedReranker, Reranker
 
 app = typer.Typer(
-    help="Ask questions about a folder of PDFs, Markdown and text files.",
+    help="Ask questions about a folder of PDFs, Word, Markdown and text files.",
     no_args_is_help=True,
     add_completion=False,
 )
@@ -91,7 +91,7 @@ def ingest(
             previous = DocumentIndex.load(target, embedder)
     index = index_directory(folder, embedder, chunk_size, overlap, previous=previous)
     if len(index) == 0:
-        _fail(f"No .pdf, .md or .txt files with text found in {folder}")
+        _fail(f"No .pdf, .docx, .md or .txt files with text found in {folder}")
     index.save(target)
     typer.echo(f"Indexed {len(index.sources)} files as {len(index)} chunks into {target}")
     if index.reused:

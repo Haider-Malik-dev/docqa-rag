@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import zipfile
 import zlib
 from collections.abc import Sequence
 from pathlib import Path
@@ -83,6 +84,23 @@ class OverlapReranker:
         self.calls.append((query, list(texts)))
         terms = set(tokenize(query))
         return [len(terms & set(tokenize(t))) / max(len(terms), 1) for t in texts]
+
+
+def write_docx(path: Path, body: str, main_part: str = "word/document.xml") -> None:
+    """Write a Word document holding `body`, which is WordprocessingML."""
+    links = (
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/'
+        f'relationships/officeDocument" Target="{main_part}"/></Relationships>'
+    )
+    document = (
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
+        'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">'
+        f"<w:body>{body}</w:body></w:document>"
+    )
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("_rels/.rels", links)
+        archive.writestr(main_part, document)
 
 
 def write_pdf(path: Path, page_texts: list[str], exclamation_mark: str | None = None) -> None:

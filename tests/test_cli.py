@@ -144,7 +144,7 @@ def test_ingest_of_folder_without_documents_fails(tmp_path):
     (tmp_path / "empty").mkdir()
     result = runner.invoke(cli.app, ["ingest", str(tmp_path / "empty")])
     assert result.exit_code == 1
-    assert "No .pdf, .md or .txt files" in result.output
+    assert "No .pdf, .docx, .md or .txt files" in result.output
 
 
 def test_ingest_explains_a_chunk_size_below_the_overlap(tmp_path, handbook):

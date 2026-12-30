@@ -4,7 +4,7 @@ import pytest
 
 from docqa.index import DocumentIndex, index_directory
 from docqa.loaders import load_directory, load_file
-from tests.fakes import HashingEmbedder, write_pdf
+from tests.fakes import HashingEmbedder, write_docx, write_pdf
 
 
 def test_loads_markdown_and_text_with_relative_sources(tmp_path):
@@ -108,6 +108,63 @@ def test_damaged_pdf_that_crashes_the_parser_is_skipped(tmp_path, caplog):
 
     assert [p.source for p in pages] == ["ok.md"]
     assert "damaged.pdf" in caplog.text
+
+
+def test_word_paragraphs_and_tables_are_read_in_order(tmp_path):
+    write_docx(
+        tmp_path / "leave.docx",
+        "<w:p><w:pPr><w:tabs><w:tab w:val='left'/></w:tabs></w:pPr>"
+        "<w:r><w:t>Leave </w:t></w:r><w:r><w:t>policy</w:t></w:r></w:p>"
+        "<w:tbl>"
+        "<w:tr><w:tc><w:p><w:r><w:t>Grade</w:t></w:r></w:p></w:tc>"
+        "<w:tc><w:p><w:r><w:t>Days</w:t></w:r></w:p></w:tc></w:tr>"
+        "<w:tr><w:tc><w:p><w:r><w:t>Senior</w:t></w:r></w:p></w:tc>"
+        "<w:tc><w:p><w:r><w:t>27</w:t></w:r></w:p></w:tc></w:tr>"
+        "</w:tbl>"
+        "<w:sdt><w:sdtContent><w:p><w:r><w:t>Café days:</w:t><w:tab/><w:t>Ask HR.</w:t></w:r></w:p>"
+        "</w:sdtContent></w:sdt>",
+    )
+
+    pages = load_directory(tmp_path)
+
+    assert [(p.source, p.page) for p in pages] == [("leave.docx", None)]
+    assert pages[0].text == "Leave policy\n\nGrade | Days\nSenior | 27\n\nCafé days:\tAsk HR."
+
+
+def test_deleted_and_repeated_word_text_is_left_out(tmp_path):
+    # Tracked changes keep the old text in the file, and a text box is stored twice.
+    write_docx(
+        tmp_path / "leave.docx",
+        "<w:p><w:r><w:t>You get </w:t></w:r>"
+        "<w:del><w:r><w:delText>20</w:delText></w:r></w:del>"
+        "<w:ins><w:r><w:t>25</w:t></w:r></w:ins><w:r><w:t> days.</w:t></w:r>"
+        "<w:moveFrom><w:r><w:t>Moved.</w:t></w:r></w:moveFrom></w:p>"
+        "<w:p><w:r><mc:AlternateContent>"
+        "<mc:Choice><w:txbxContent><w:p><w:r><w:t>Note.</w:t></w:r></w:p></w:txbxContent></mc:Choice>"
+        "<mc:Fallback><w:txbxContent><w:p><w:r><w:t>Note.</w:t></w:r></w:p></w:txbxContent>"
+        "</mc:Fallback></mc:AlternateContent></w:r></w:p>",
+        main_part="word/document2.xml",
+    )
+
+    assert load_file(tmp_path / "leave.docx")[0].text.split() == [
+        "You",
+        "get",
+        "25",
+        "days.",
+        "Note.",
+    ]
+
+
+def test_unreadable_word_files_are_skipped_with_a_warning(tmp_path, caplog):
+    (tmp_path / "locked.docx").write_bytes(b"\xd0\xcf\x11\xe0 a password-protected file")
+    write_docx(tmp_path / "blank.docx", "<w:p/>")
+    (tmp_path / "~$open.docx").write_bytes(b"Owner")
+    (tmp_path / "ok.md").write_text("Fine.", encoding="utf-8")
+
+    assert [p.source for p in load_directory(tmp_path)] == ["ok.md"]
+    assert "locked.docx" in caplog.text
+    assert "blank.docx" in caplog.text
+    assert "~$open.docx" not in caplog.text
 
 
 def test_missing_directory_raises(tmp_path):

@@ -8,7 +8,7 @@ RetrievalMode = Literal["dense", "bm25", "hybrid", "rerank"]
 
 
 class Page(BaseModel):
-    """Text of one page (PDF) or one whole file (Markdown / plain text)."""
+    """Text of one page (PDF) or one whole file (Word / Markdown / plain text)."""
 
     source: str
     page: int | None = None

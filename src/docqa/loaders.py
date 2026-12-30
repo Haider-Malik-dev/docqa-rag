@@ -7,11 +7,12 @@ from pathlib import Path
 from pypdf import PdfReader
 
 from docqa.models import Page
+from docqa.word import read_docx
 
 log = logging.getLogger(__name__)
 
 TEXT_SUFFIXES = {".md", ".markdown", ".txt"}
-SUPPORTED_SUFFIXES = TEXT_SUFFIXES | {".pdf"}
+SUPPORTED_SUFFIXES = TEXT_SUFFIXES | {".pdf", ".docx"}
 
 
 def load_directory(root: Path) -> list[Page]:
@@ -28,6 +29,8 @@ def load_directory(root: Path) -> list[Page]:
     for path in sorted(root.rglob("*")):
         if not path.is_file() or path.suffix.lower() not in SUPPORTED_SUFFIXES:
             continue
+        if path.name.startswith("~$"):
+            continue  # Word keeps one of these next to a document while it is open.
         source = _without_half_characters(path.relative_to(root).as_posix())
         pages.extend(load_file(path, source))
     return pages
@@ -38,6 +41,8 @@ def load_file(path: Path, source: str | None = None) -> list[Page]:
     suffix = path.suffix.lower()
     if suffix == ".pdf":
         return _load_pdf(path, source)
+    if suffix == ".docx":
+        return _load_docx(path, source)
     if suffix in TEXT_SUFFIXES:
         text = _read_text(path)
         return [Page(source=source, text=text)] if text.strip() else []
@@ -93,3 +98,17 @@ def _load_pdf(path: Path, source: str) -> list[Page]:
     if not pages:
         log.warning("Skipping %s: no text in it. Scanned pages need OCR first.", path)
     return pages
+
+
+def _load_docx(path: Path, source: str) -> list[Page]:
+    # Password-protected files aren't zip files, and a damaged one can fail in several ways.
+    try:
+        text = read_docx(path)
+    except Exception as exc:
+        log.warning("Skipping %s: %s: %s", path, type(exc).__name__, exc)
+        return []
+    if not text.strip():
+        log.warning("Skipping %s: no text in it.", path)
+        return []
+    # Where a page ends is decided when Word lays the document out, so there is no number.
+    return [Page(source=source, text=text)]
