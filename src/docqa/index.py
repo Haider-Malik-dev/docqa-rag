@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
+import time
 import uuid
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 from rank_bm25 import BM25Okapi
@@ -19,7 +22,9 @@ from docqa.rerank import Reranker
 CHUNKS_FILE = "chunks.json"
 # Indexes saved before vectors files had an id in their name use plain vectors.npy.
 OLD_VECTORS_FILE = "vectors.npy"
-_VECTORS_NAME = re.compile(r"vectors(-[0-9a-f]{8})?\.npy")
+_INDEX_FILE = re.compile(r"vectors(-[0-9a-f]{8})?\.npy|chunks-[0-9a-f]{8}\.tmp")
+# A file this old that chunks.json doesn't name was left by an ingest that was stopped.
+LEFTOVER_SECONDS = 3600
 
 # 60 is the constant from the original RRF paper (Cormack et al., 2009); it damps
 # the advantage of rank 1 over rank 2 so neither retriever dominates.
@@ -207,20 +212,29 @@ class DocumentIndex:
         directory = Path(directory)
         directory.mkdir(parents=True, exist_ok=True)
         # chunks.json names the vectors file it belongs to and is replaced last, in one step,
-        # so a save that is interrupted leaves the previous index as it was.
-        vectors_file = f"vectors-{uuid.uuid4().hex[:8]}.npy"
+        # so a save that is interrupted leaves the previous index as it was. Every save has
+        # its own file names, so two at once don't write to each other's files.
+        save_id = uuid.uuid4().hex[:8]
+        vectors_file = f"vectors-{save_id}.npy"
         np.save(directory / vectors_file, self.vectors)
         payload = {
             "embedding_model": self.embedder.model_name,
             "vectors": vectors_file,
             "chunks": [c.model_dump() for c in self.chunks],
         }
-        unfinished = directory / f"{CHUNKS_FILE}.tmp"
+        unfinished = directory / f"chunks-{save_id}.tmp"
         unfinished.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
-        os.replace(unfinished, directory / CHUNKS_FILE)
+        replaced = _vectors_in_use(directory)
+        _replace(unfinished, directory / CHUNKS_FILE)
+        # A newer vectors file that isn't ours can belong to a save that is still running.
+        too_old = time.time() - LEFTOVER_SECONDS
         for path in directory.iterdir():
-            if path.name != vectors_file and _VECTORS_NAME.fullmatch(path.name):
-                path.unlink(missing_ok=True)
+            if path.name == vectors_file or not _INDEX_FILE.fullmatch(path.name):
+                continue
+            # Windows won't delete a file that is being read; the next save gets another go.
+            with contextlib.suppress(OSError):
+                if path.name == replaced or path.stat().st_mtime < too_old:
+                    path.unlink()
 
     @classmethod
     def load(
@@ -233,10 +247,9 @@ class DocumentIndex:
                 f"No index found in {directory}. Run `docqa ingest <folder>` first."
             )
         try:
-            payload = json.loads(chunks_path.read_text(encoding="utf-8"))
+            payload, vectors = _read_files(directory)
             built_with = payload["embedding_model"]
             chunks = [Chunk.model_validate(c) for c in payload["chunks"]]
-            vectors = np.load(directory / payload.get("vectors", OLD_VECTORS_FILE))
             if len(chunks) != len(vectors):
                 raise ValueError(f"{len(chunks)} chunks but {len(vectors)} vectors")
         except (OSError, EOFError, ValueError, KeyError, TypeError) as exc:
@@ -251,6 +264,45 @@ class DocumentIndex:
                 f"embedder is {embedder.model_name!r}. Re-run `docqa ingest`."
             )
         return cls(chunks, vectors, embedder, reranker)
+
+
+def _vectors_in_use(directory: Path) -> str | None:
+    """The vectors file chunks.json names, or None if there is no readable chunks.json."""
+    try:
+        payload = json.loads((directory / CHUNKS_FILE).read_text(encoding="utf-8"))
+        return payload.get("vectors", OLD_VECTORS_FILE)
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def _replace(source: Path, target: Path) -> None:
+    # Windows refuses while another process has the target open, which is what loading the
+    # index does for a moment.
+    for wait in (0.05, 0.1, 0.2, 0.4, 0.8):
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            time.sleep(wait)
+    os.replace(source, target)
+
+
+def _read_files(directory: Path) -> tuple[dict[str, Any], np.ndarray]:
+    """Read chunks.json and the vectors file it names.
+
+    An ingest in another process can replace the index between the two reads and delete the
+    file chunks.json named a moment ago. Reading both again gives the new pair.
+    """
+    for _ in range(4):
+        with contextlib.suppress(OSError):
+            return _read_pair(directory)
+        time.sleep(0.05)
+    return _read_pair(directory)
+
+
+def _read_pair(directory: Path) -> tuple[dict[str, Any], np.ndarray]:
+    payload = json.loads((directory / CHUNKS_FILE).read_text(encoding="utf-8"))
+    return payload, np.load(directory / payload.get("vectors", OLD_VECTORS_FILE))
 
 
 def index_directory(

@@ -1,4 +1,5 @@
 import json
+import os
 
 import numpy as np
 import pytest
@@ -240,6 +241,53 @@ def test_saving_again_leaves_one_vectors_file(index, tmp_path):
     index.save(tmp_path)
     index.save(tmp_path)
     assert len(list(tmp_path.iterdir())) == 2
+
+
+def test_two_ingests_at_once_leave_a_working_index(index, tmp_path, monkeypatch):
+    # Each save used to delete every vectors file but its own, including the one the other
+    # ingest had just put in chunks.json.
+    other = DocumentIndex.build(CHUNKS[::-1], HashingEmbedder())
+    replace = os.replace
+
+    def replace_then_other_saves(source, target):
+        replace(source, target)
+        monkeypatch.setattr("docqa.index.os.replace", replace)
+        other.save(tmp_path)
+
+    monkeypatch.setattr("docqa.index.os.replace", replace_then_other_saves)
+    index.save(tmp_path)
+
+    assert DocumentIndex.load(tmp_path, HashingEmbedder()).chunks == other.chunks
+
+
+def test_an_ingest_that_finishes_while_the_index_is_loading_is_not_damage(
+    index, tmp_path, monkeypatch
+):
+    other = DocumentIndex.build(CHUNKS[::-1], HashingEmbedder())
+    index.save(tmp_path)
+    load = np.load
+
+    def other_saves_then_load(path):
+        monkeypatch.setattr("docqa.index.np.load", load)
+        other.save(tmp_path)
+        return load(path)
+
+    monkeypatch.setattr("docqa.index.np.load", other_saves_then_load)
+    assert DocumentIndex.load(tmp_path, HashingEmbedder()).chunks == other.chunks
+
+
+def test_files_of_a_stopped_ingest_are_removed_once_they_are_old(index, tmp_path):
+    running, stopped = tmp_path / "vectors-aaaaaaaa.npy", tmp_path / "vectors-bbbbbbbb.npy"
+    for path in (running, stopped, tmp_path / "chunks-bbbbbbbb.tmp"):
+        path.write_bytes(b"unfinished")
+        if path != running:
+            os.utime(path, (0, 0))
+
+    index.save(tmp_path)
+
+    left = {p.name for p in tmp_path.iterdir()}
+    assert running.name in left
+    assert not any("bbbbbbbb" in name for name in left)
 
 
 def test_an_index_saved_before_vectors_files_had_ids_still_loads(index, tmp_path):
