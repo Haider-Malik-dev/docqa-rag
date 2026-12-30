@@ -69,6 +69,8 @@ def ingest(
     overlap: Annotated[int, typer.Option(min=0)] = 150,
 ) -> None:
     """Load, chunk and embed every supported file in FOLDER, then save the index."""
+    if overlap >= chunk_size:
+        _fail(f"--overlap ({overlap}) must be smaller than --chunk-size ({chunk_size}).")
     settings = Settings.from_env()
     target = index_dir or settings.index_dir
     index = index_directory(folder, make_embedder(settings), chunk_size, overlap)

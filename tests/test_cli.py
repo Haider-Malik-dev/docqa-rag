@@ -145,3 +145,14 @@ def test_ingest_of_folder_without_documents_fails(tmp_path):
     result = runner.invoke(cli.app, ["ingest", str(tmp_path / "empty")])
     assert result.exit_code == 1
     assert "No .pdf, .md or .txt files" in result.output
+
+
+def test_ingest_explains_a_chunk_size_below_the_overlap(tmp_path, handbook):
+    # 120 is allowed for --chunk-size, but the default overlap is 150.
+    target = tmp_path / "index"
+    args = ["ingest", str(handbook), "--index-dir", str(target), "--chunk-size", "120"]
+    result = runner.invoke(cli.app, args)
+    assert result.exit_code == 1
+    assert "--overlap (150) must be smaller than --chunk-size (120)" in result.output
+
+    assert runner.invoke(cli.app, [*args, "--overlap", "20"]).exit_code == 0
