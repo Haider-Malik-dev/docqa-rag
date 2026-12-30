@@ -348,7 +348,8 @@ mixing embedding spaces fails silently otherwise.
 
 **Character-based, sentence-aware chunks.** Chunks are packed from whole sentences
 up to 800 characters, with ~150 characters of trailing sentences repeated at the
-start of the next chunk. Characters are a cheap, model-independent proxy for
+start of the next chunk. The full stops and question marks of Urdu, Hindi, Chinese and
+Japanese count as sentence ends too. Characters are a cheap, model-independent proxy for
 tokens; the cost is that chunk sizes in tokens vary a bit with the text.
 
 **Structured output instead of parsing prose.** Claude is asked for
@@ -400,6 +401,10 @@ CI runs the same on Python 3.12 and 3.13.
   on, and the two groups overlap: 2 of 10 unanswerable questions get through and 1 of
   30 answerable ones is refused. It's tuned for bge-small-en-v1.5 on this handbook; a
   different corpus needs its own unanswerable questions and a re-check.
+- The default embedding model is for English. For documents in other languages set
+  `DOCQA_EMBED_MODEL` to a multilingual one, such as
+  `sentence-transformers/paraphrase-multilingual-mpnet-base-v2`; keyword search works
+  either way. The eval is in English only.
 - Reranking takes about 2.2 s per query on a laptop CPU and only reorders the hybrid
   top 20, so it can't recover a passage that hybrid missed. On 30 questions it beat
   hybrid by one question at rank 1, which isn't enough to say it's better in general.

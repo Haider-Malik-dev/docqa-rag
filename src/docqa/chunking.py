@@ -7,12 +7,17 @@ from typing import NamedTuple
 from docqa.models import Chunk, Page
 
 _PARAGRAPH_BREAK = re.compile(r"\n\s*\n")
-_SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
+# A full stop needs a space after it, or "3.5" and "example.com" would be cut. The Urdu,
+# Hindi, Chinese and Japanese marks end a sentence with or without one.
+_SENTENCE_END = re.compile(
+    r"((?<=[.!?])\s+|(?<=[\u06d4\u061f\u0964\u0965\u3002\uff01\uff1f])\s*(?=\S))"
+)
 
 
 class _Unit(NamedTuple):
     text: str
-    starts_paragraph: bool
+    # What stood between this piece of text and the one before it.
+    gap: str
 
 
 def split_text(text: str, chunk_size: int = 800, overlap: int = 150) -> list[str]:
@@ -64,11 +69,14 @@ def _units(text: str, max_len: int) -> Iterator[_Unit]:
         paragraph = paragraph.strip()
         if not paragraph:
             continue
-        first = True
-        for sentence in _SENTENCE_END.split(paragraph):
+        gap = "\n\n"
+        # The pattern is one group, so sentences alternate with the space between them.
+        parts = _SENTENCE_END.split(paragraph)
+        for sentence, space in zip(parts[::2], [*parts[1::2], ""], strict=True):
             for piece in _split_long(sentence, max_len):
-                yield _Unit(piece, first)
-                first = False
+                yield _Unit(piece, gap)
+                gap = " "
+            gap = " " if space else ""
 
 
 def _split_long(sentence: str, max_len: int) -> Iterator[str]:
@@ -107,6 +115,6 @@ def _join(units: list[_Unit]) -> str:
     parts: list[str] = []
     for i, unit in enumerate(units):
         if i > 0:
-            parts.append("\n\n" if unit.starts_paragraph else " ")
+            parts.append(unit.gap)
         parts.append(unit.text)
     return "".join(parts)

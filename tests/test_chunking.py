@@ -34,6 +34,36 @@ def test_long_paragraph_splits_on_sentences():
         assert chunk.startswith("Sentence")
 
 
+@pytest.mark.parametrize(
+    ("sentence", "space"),
+    [
+        ("ملازمین کو پچیس چھٹیاں ملتی ہیں\u06d4", " "),
+        ("कर्मचारियों को पच्चीस छुट्टियाँ मिलती हैं\u0964", " "),
+        ("员工每年有二十五天年假\u3002", ""),
+    ],
+)
+def test_sentences_end_in_other_scripts_too(sentence, space):
+    # Only . ! and ? used to count, so such a text was one long sentence: cut in the middle
+    # of a word or phrase, and with no overlap between the chunks.
+    text = space.join([sentence] * 20)
+    chunks = split_text(text, chunk_size=100, overlap=50)
+
+    assert len(chunks) > 1
+    for chunk in chunks:
+        assert chunk == space.join([sentence] * chunk.count(sentence))
+    without_overlap = split_text(text, chunk_size=100, overlap=0)
+    assert space.join(without_overlap) == text
+    assert len(chunks) > len(without_overlap)
+
+
+def test_numbers_and_addresses_are_not_sentence_ends():
+    text = "Send 3.5 kg to depot.example.com today. Thanks."
+    assert split_text(text, chunk_size=40, overlap=0) == [
+        "Send 3.5 kg to depot.example.com today.",
+        "Thanks.",
+    ]
+
+
 def test_overlap_repeats_trailing_sentence():
     text = "Alpha is first. Bravo is second. Charlie is third. Delta is fourth."
     chunks = split_text(text, chunk_size=40, overlap=20)
