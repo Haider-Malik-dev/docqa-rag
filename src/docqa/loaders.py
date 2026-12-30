@@ -67,8 +67,11 @@ def _load_pdf(path: Path, source: str) -> list[Page]:
         log.warning("Skipping %s: %s: %s", path, type(exc).__name__, exc)
         return []
 
-    return [
+    pages = [
         Page(source=source, page=number, text=text)
         for number, text in enumerate(texts, start=1)
         if text.strip()
     ]
+    if not pages:
+        log.warning("Skipping %s: no text in it. Scanned pages need OCR first.", path)
+    return pages

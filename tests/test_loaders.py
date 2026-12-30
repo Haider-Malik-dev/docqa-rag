@@ -43,6 +43,19 @@ def test_pdf_keeps_page_numbers_and_skips_blank_pages(tmp_path):
     assert "three" in pages[1].text
 
 
+def test_scanned_pdf_without_text_is_named_in_a_warning(tmp_path, caplog):
+    # Pages that are only images have no text to extract. The file used to be left out of
+    # the index without a word.
+    write_pdf(tmp_path / "scan.pdf", ["", ""])
+    write_pdf(tmp_path / "policy.pdf", ["Page one", ""])
+
+    pages = load_directory(tmp_path)
+
+    assert [p.source for p in pages] == ["policy.pdf"]
+    assert "scan.pdf" in caplog.text
+    assert "policy.pdf" not in caplog.text
+
+
 def test_broken_pdf_is_skipped_not_fatal(tmp_path, caplog):
     (tmp_path / "broken.pdf").write_bytes(b"this is not a pdf")
     (tmp_path / "ok.md").write_text("Fine.", encoding="utf-8")
