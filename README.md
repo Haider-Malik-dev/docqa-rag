@@ -95,12 +95,17 @@ docqa ask "Can I expense a parking ticket from a client visit?"
 ### CLI
 
 ```
-docqa ingest FOLDER [--index-dir DIR] [--chunk-size 800] [--overlap 150]
+docqa ingest FOLDER [--index-dir DIR] [--chunk-size 800] [--overlap 150] [--rebuild]
 docqa search QUERY  [--k 5] [--mode dense|bm25|hybrid|rerank]
 docqa ask QUESTION  [--k 5] [--mode dense|bm25|hybrid|rerank] [--json]
 docqa eval          [--questions eval/questions.jsonl] [--show-misses] [--min-similarity 0.65]
 docqa serve         [--host 127.0.0.1] [--port 8000]
 ```
+
+Run `ingest` again after changing the documents. Chunks whose text is already in the
+index keep their vectors, and only new text is embedded. Use `--rebuild` to embed
+everything again, for example after upgrading fastembed: the index records the
+embedding model's name but not the library's version.
 
 `--mode rerank` takes the top 20 hybrid results and reorders them with a cross-encoder
 (`Xenova/ms-marco-MiniLM-L-6-v2` via fastembed). The first use downloads the model,
@@ -380,8 +385,9 @@ CI runs the same on Python 3.12 and 3.13.
 
 ## Limitations and next steps
 
-- Ingest rebuilds the whole index. Incremental updates would need per-file content
-  hashes and deleting stale chunks.
+- Ingest reads and chunks every file each time; only the embedding of unchanged text
+  is skipped. An edit near the top of a long file can shift the chunks after it, and
+  those are embedded again.
 - PDFs are read with `pypdf` text extraction only: no OCR for scanned pages, and
   tables come out as loose text. A PDF that `pypdf` can't read, or that has no text
   in it, is skipped with a warning. That includes AES-encrypted files unless

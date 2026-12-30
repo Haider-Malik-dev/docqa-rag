@@ -277,6 +277,44 @@ def test_a_damaged_index_is_reported(index, tmp_path, damage):
         DocumentIndex.load(tmp_path, HashingEmbedder())
 
 
+class CountingEmbedder(HashingEmbedder):
+    def __init__(self):
+        super().__init__()
+        self.embedded: list[str] = []
+
+    def embed_documents(self, texts):
+        self.embedded.extend(texts)
+        return super().embed_documents(texts)
+
+
+def test_reindexing_embeds_only_new_text(tmp_path):
+    (tmp_path / "a.md").write_text("Laptops are encrypted.", encoding="utf-8")
+    (tmp_path / "b.md").write_text("The office opens at nine.", encoding="utf-8")
+    (tmp_path / "c.md").write_text("Meals are covered.", encoding="utf-8")
+    first = index_directory(tmp_path, HashingEmbedder())
+
+    (tmp_path / "a.md").rename(tmp_path / "laptops.md")
+    (tmp_path / "b.md").write_text("The office opens at ten.", encoding="utf-8")
+    (tmp_path / "c.md").unlink()
+    embedder = CountingEmbedder()
+    second = index_directory(tmp_path, embedder, previous=first)
+
+    assert embedder.embedded == ["The office opens at ten."]
+    assert second.reused == 1
+    # Same index as one built from nothing: moved, edited and deleted files included.
+    fresh = index_directory(tmp_path, HashingEmbedder())
+    assert second.chunks == fresh.chunks
+    assert np.allclose(second.vectors, fresh.vectors)
+
+
+def test_reindexing_with_another_embedding_model_reuses_nothing(index):
+    embedder = CountingEmbedder()
+    embedder.model_name = "some/other-model"
+    built = DocumentIndex.build(CHUNKS, embedder, previous=index)
+    assert len(embedder.embedded) == len(CHUNKS)
+    assert built.reused == 0
+
+
 def test_index_directory_end_to_end(tmp_path):
     (tmp_path / "a.md").write_text("Laptops are encrypted.\n\nLock your screen.", encoding="utf-8")
     (tmp_path / "b.txt").write_text("The office opens at nine.", encoding="utf-8")

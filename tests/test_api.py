@@ -80,6 +80,20 @@ def test_ask_below_threshold_skips_the_model(tmp_path, handbook):
     assert fake.calls == []
 
 
+def test_ingesting_again_embeds_only_new_text(settings, handbook):
+    embedder = HashingEmbedder()
+    client = TestClient(create_app(settings, embedder=embedder, llm=LLM(client=FakeAnthropic())))
+    client.post("/ingest", json={"path": "docs"})
+    (handbook / "pets.md").write_text("Dogs are welcome on Fridays.", encoding="utf-8")
+    embedded = []
+    embed = embedder.embed_documents
+    embedder.embed_documents = lambda texts: embedded.extend(texts) or embed(texts)
+
+    assert client.post("/ingest", json={"path": "docs"}).json()["files"] == 4
+
+    assert embedded == ["Dogs are welcome on Fridays."]
+
+
 def test_index_survives_restart(settings):
     make_client(settings).post("/ingest", json={"path": "docs"})
     health = make_client(settings).get("/health").json()

@@ -108,14 +108,30 @@ class DocumentIndex:
         self.reranker = reranker
         self._bm25 = _build_bm25([tokenize(c.text) for c in chunks])
         self._last_query: tuple[str, np.ndarray] | None = None
+        # How many chunks `build` took from a previous index instead of embedding them.
+        self.reused = 0
 
     @classmethod
     def build(
-        cls, chunks: list[Chunk], embedder: Embedder, reranker: Reranker | None = None
+        cls,
+        chunks: list[Chunk],
+        embedder: Embedder,
+        reranker: Reranker | None = None,
+        previous: DocumentIndex | None = None,
     ) -> DocumentIndex:
+        """Embed the chunks, taking vectors from `previous` where the text is the same."""
         if not chunks:
             return cls([], np.zeros((0, 0), dtype=np.float32), embedder, reranker)
-        return cls(chunks, embedder.embed_documents([c.text for c in chunks]), embedder, reranker)
+        known: dict[str, np.ndarray] = {}
+        if previous is not None and previous.embedder.model_name == embedder.model_name:
+            known = {c.text: v for c, v in zip(previous.chunks, previous.vectors, strict=True)}
+        new = list(dict.fromkeys(c.text for c in chunks if c.text not in known))
+        reused = sum(c.text in known for c in chunks)
+        if new:
+            known.update(zip(new, embedder.embed_documents(new), strict=True))
+        index = cls(chunks, np.stack([known[c.text] for c in chunks]), embedder, reranker)
+        index.reused = reused
+        return index
 
     def __len__(self) -> int:
         return len(self.chunks)
@@ -243,6 +259,9 @@ def index_directory(
     chunk_size: int = 800,
     overlap: int = 150,
     reranker: Reranker | None = None,
+    previous: DocumentIndex | None = None,
 ) -> DocumentIndex:
     pages = load_directory(root)
-    return DocumentIndex.build(chunk_pages(pages, chunk_size, overlap), embedder, reranker)
+    return DocumentIndex.build(
+        chunk_pages(pages, chunk_size, overlap), embedder, reranker, previous
+    )

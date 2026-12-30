@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import logging
 import statistics
 import sys
@@ -73,17 +74,28 @@ def ingest(
     index_dir: IndexDirOption = None,
     chunk_size: Annotated[int, typer.Option(min=100)] = 800,
     overlap: Annotated[int, typer.Option(min=0)] = 150,
+    rebuild: Annotated[
+        bool, typer.Option("--rebuild", help="Embed every chunk again, even unchanged ones.")
+    ] = False,
 ) -> None:
     """Load, chunk and embed every supported file in FOLDER, then save the index."""
     if overlap >= chunk_size:
         _fail(f"--overlap ({overlap}) must be smaller than --chunk-size ({chunk_size}).")
     settings = Settings.from_env()
     target = index_dir or settings.index_dir
-    index = index_directory(folder, make_embedder(settings), chunk_size, overlap)
+    embedder = make_embedder(settings)
+    previous = None
+    if not rebuild:
+        # No index yet, or one that can't be used: embed everything.
+        with contextlib.suppress(FileNotFoundError, IndexDamagedError, IndexMismatchError):
+            previous = DocumentIndex.load(target, embedder)
+    index = index_directory(folder, embedder, chunk_size, overlap, previous=previous)
     if len(index) == 0:
         _fail(f"No .pdf, .md or .txt files with text found in {folder}")
     index.save(target)
     typer.echo(f"Indexed {len(index.sources)} files as {len(index)} chunks into {target}")
+    if index.reused:
+        typer.echo(f"{index.reused} chunks were unchanged and not embedded again")
 
 
 @app.command()

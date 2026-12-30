@@ -91,6 +91,7 @@ def create_app(
                 settings.chunk_size,
                 settings.chunk_overlap,
                 reranker=state.reranker,
+                previous=state.index,
             )
             if len(index) == 0:
                 raise HTTPException(422, "No .pdf, .md or .txt files with text found there.")

@@ -156,3 +156,21 @@ def test_ingest_explains_a_chunk_size_below_the_overlap(tmp_path, handbook):
     assert "--overlap (150) must be smaller than --chunk-size (120)" in result.output
 
     assert runner.invoke(cli.app, [*args, "--overlap", "20"]).exit_code == 0
+
+
+def test_ingest_again_reports_unchanged_chunks(index_dir, handbook):
+    args = ["ingest", str(handbook), "--index-dir", str(index_dir)]
+    again = runner.invoke(cli.app, args)
+    assert again.exit_code == 0, again.output
+    assert "chunks were unchanged and not embedded again" in again.output
+
+    rebuilt = runner.invoke(cli.app, [*args, "--rebuild"])
+    assert rebuilt.exit_code == 0, rebuilt.output
+    assert "unchanged" not in rebuilt.output
+
+
+def test_ingest_replaces_a_damaged_index(index_dir, handbook):
+    (index_dir / "chunks.json").write_text("{", encoding="utf-8")
+    result = runner.invoke(cli.app, ["ingest", str(handbook), "--index-dir", str(index_dir)])
+    assert result.exit_code == 0, result.output
+    assert "Indexed 3 files" in result.output
