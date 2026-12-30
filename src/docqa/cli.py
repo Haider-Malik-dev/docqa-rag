@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import statistics
+import sys
 import textwrap
 from enum import StrEnum
 from pathlib import Path
@@ -49,6 +50,11 @@ def make_reranker(settings: Settings) -> Reranker:
 
 @app.callback()
 def main(verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False) -> None:
+    # A redirected stdout on Windows uses a legacy code page that can't hold every character
+    # a document may contain, and the JSON output should be UTF-8 anyway.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
     logging.basicConfig(
         level=logging.INFO if verbose else logging.WARNING,
         format="%(levelname)s %(name)s: %(message)s",

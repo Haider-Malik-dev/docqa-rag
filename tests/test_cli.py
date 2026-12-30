@@ -1,4 +1,6 @@
+import io
 import json
+import sys
 
 import pytest
 from typer.testing import CliRunner
@@ -31,6 +33,21 @@ def test_search_prints_ranked_passages(index_dir):
     )
     assert result.exit_code == 0, result.output
     assert result.output.startswith("1. oncall.md")
+
+
+def test_redirected_output_is_utf8(tmp_path, handbook, monkeypatch):
+    # On Windows, `docqa search ... > out.txt` gives Python a cp1252 stdout, which used to
+    # crash on the first passage with a character outside that code page.
+    (handbook / "lodz.md").write_text("Office in Łódź: Monday → Friday.", encoding="utf-8")
+    target = str(tmp_path / "index")
+    runner.invoke(cli.app, ["ingest", str(handbook), "--index-dir", target])
+    written = io.BytesIO()
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(written, encoding="cp1252"))
+
+    cli.app(["search", "Łódź office", "--index-dir", target, "-k", "1"], standalone_mode=False)
+
+    sys.stdout.flush()
+    assert "Office in Łódź: Monday → Friday." in written.getvalue().decode("utf-8")
 
 
 def test_ask_prints_answer_and_sources(index_dir, monkeypatch):
