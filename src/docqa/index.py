@@ -43,6 +43,10 @@ _MARKS = "".join(c for c in map(chr, range(0x300, 0x2000)) if unicodedata.catego
 _TOKEN = re.compile(rf"[^\W_]+(?:[{_MARKS}]+[^\W_]*)*")
 # Arabic and Urdu short vowels and the stretching bar: optional, and left out of most text.
 _OPTIONAL = dict.fromkeys([*range(0x64B, 0x653), 0x670, 0x640])
+# Invisible characters inside a word: where it may be broken, and how its letters join.
+_OPTIONAL |= dict.fromkeys([0xAD, 0x200C, 0x200D, 0x2060, 0xFEFF])
+# A word cut in two at the end of a line, as in most PDFs with narrow columns.
+_HYPHENATED = re.compile(r"([^\W\d_]+)[-\u2010]\s+([^\W\d_]+)")
 _STOPWORDS = frozenset(
     "a an and are as at be by can do does for from how i if in is it me my of on "
     "or should that the this to was what when where which who why will with you your".split()
@@ -61,7 +65,10 @@ def tokenize(text: str) -> list[str]:
     # NFKC gives a word the same characters however it was stored: PDFs often hold "office"
     # with a single "ffi" ligature, and macOS writes "é" as "e" plus an accent.
     text = unicodedata.normalize("NFKC", text).translate(_OPTIONAL).lower()
-    return [t for t in _TOKEN.findall(text) if t not in _STOPWORDS]
+    tokens = [t for t in _TOKEN.findall(text) if t not in _STOPWORDS]
+    # "reimburse-" and "ment" are also "reimbursement", but "well-" and "known" are two words.
+    # Nothing in the text says which it is, so the halves stay and the joined word is added.
+    return tokens + [first + second for first, second in _HYPHENATED.findall(text)]
 
 
 def normalize(vectors: np.ndarray) -> np.ndarray:

@@ -161,6 +161,10 @@ def test_chunks_without_any_words_can_be_indexed():
         ("Cafe\u0301 allowance", "Caf\u00e9"),  # an accent stored as a separate character
         ("\u0627\u0650\u0633 \u0633\u0627\u0644", "\u0627\u0633"),  # Urdu with a short vowel
         ("Room \uff12\uff13", "23"),  # full-width digits
+        ("Ask for reimburse-\nment", "reimbursement"),  # cut at the end of a line in a PDF
+        ("On a well-\nknown rate", "known"),  # a real hyphen that fell at the end of a line
+        ("re\u00adimburse\u00adment", "reimbursement"),  # soft hyphens, from web pages
+        ("\u0645\u06cc\u200c\u0631\u0648\u0645", "\u0645\u06cc\u0631\u0648\u0645"),  # a joiner
     ],
 )
 def test_bm25_matches_a_word_stored_in_another_way(in_document, in_query):
