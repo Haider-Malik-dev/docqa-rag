@@ -13,7 +13,7 @@ from docqa.evaluate import (
     load_questions,
 )
 from docqa.index import DocumentIndex
-from docqa.models import Chunk
+from docqa.models import Chunk, SearchResult
 from tests.fakes import HashingEmbedder
 
 REPO = Path(__file__).resolve().parents[1]
@@ -25,8 +25,14 @@ CHUNKS = [
 
 
 def test_first_relevant_rank():
-    assert first_relevant_rank(["a.md", "b.md", "b.md"], "b.md") == 2
-    assert first_relevant_rank(["a.md"], "z.md") is None
+    results = [
+        SearchResult(chunk=CHUNKS[0], score=3),
+        SearchResult(chunk=CHUNKS[1], score=2, also_in=["food (1).md"]),
+        SearchResult(chunk=CHUNKS[1], score=1),
+    ]
+    assert first_relevant_rank(results, "food.md") == 2
+    assert first_relevant_rank(results, "food (1).md") == 2
+    assert first_relevant_rank(results, "z.md") is None
 
 
 def test_load_questions_skips_blank_lines(tmp_path):

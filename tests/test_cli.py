@@ -35,6 +35,18 @@ def test_search_prints_ranked_passages(index_dir):
     assert result.output.startswith("1. oncall.md")
 
 
+def test_search_names_the_other_files_with_the_same_text(tmp_path, handbook):
+    (handbook / "oncall (1).md").write_bytes((handbook / "oncall.md").read_bytes())
+    target = str(tmp_path / "index")
+    runner.invoke(cli.app, ["ingest", str(handbook), "--index-dir", target])
+    result = runner.invoke(
+        cli.app, ["search", "SEV1 page", "--index-dir", target, "--mode", "bm25"]
+    )
+    assert result.output.count("SEV1") == 1
+    assert "1. oncall (1).md" in result.output
+    assert "same text in oncall.md" in result.output
+
+
 def test_redirected_output_is_utf8(tmp_path, handbook, monkeypatch):
     # On Windows, `docqa search ... > out.txt` gives Python a cp1252 stdout, which used to
     # crash on the first passage with a character outside that code page.

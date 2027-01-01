@@ -117,6 +117,10 @@ documents and not the readmes of its packages.
 about 90 MB. `search` shows passages regardless of the similarity threshold; `ask`
 applies it.
 
+When the folder holds copies of a document, a passage that is in several files takes one
+place in the results, under the first file, and `search` lists the others. Only exact
+copies count: two versions that differ by a word are two passages.
+
 `docqa ask --json` prints the full answer object. This is the shape of the response,
 not captured output:
 

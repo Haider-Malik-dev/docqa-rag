@@ -7,7 +7,7 @@ import re
 import time
 import unicodedata
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -127,6 +127,10 @@ class DocumentIndex:
         self.embedder = embedder
         self.reranker = reranker
         self._bm25 = _build_bm25([tokenize(c.text) for c in chunks])
+        # The files each text is in, in index order without repeats.
+        self._files_with: dict[str, dict[str, None]] = {}
+        for chunk in chunks:
+            self._files_with.setdefault(chunk.text, {})[chunk.source] = None
         self._last_query: tuple[str, np.ndarray] | None = None
         # How many chunks `build` took from a previous index instead of embedding them.
         self.reused = 0
@@ -173,7 +177,27 @@ class DocumentIndex:
             ranking = self._reranked(query)
         else:
             raise ValueError(f"Unknown retrieval mode: {mode!r}")
-        return [SearchResult(chunk=self.chunks[i], score=s) for i, s in ranking[:k]]
+        return [self._result(i, score) for i, score in self._distinct(ranking, k)]
+
+    def _distinct(
+        self, ranking: Iterable[tuple[int, float]], limit: int
+    ) -> list[tuple[int, float]]:
+        """The first `limit` chunks with different texts.
+
+        A folder often holds the same document twice ("policy.pdf" and "policy (1).pdf"). The
+        copies score the same, so they would take up places that other passages could have.
+        """
+        first: dict[str, tuple[int, float]] = {}
+        for i, score in ranking:
+            if len(first) == limit:
+                break
+            first.setdefault(self.chunks[i].text, (i, score))
+        return list(first.values())
+
+    def _result(self, i: int, score: float) -> SearchResult:
+        chunk = self.chunks[i]
+        others = [name for name in self._files_with[chunk.text] if name != chunk.source]
+        return SearchResult(chunk=chunk, score=score, also_in=others)
 
     def best_similarity(self, query: str) -> float:
         """Cosine similarity between the query and its closest chunk (0 if empty).
@@ -209,7 +233,7 @@ class DocumentIndex:
     def _reranked(self, query: str) -> list[tuple[int, float]]:
         if self.reranker is None:
             raise ValueError("Retrieval mode 'rerank' needs a reranker; none is configured.")
-        candidates = [i for i, _ in self._hybrid_ranking(query)[:RERANK_CANDIDATES]]
+        candidates = [i for i, _ in self._distinct(self._hybrid_ranking(query), RERANK_CANDIDATES)]
         scores = self.reranker.score(query, [self.chunks[i].text for i in candidates])
         # Stable sort, so ties keep their hybrid order.
         return sorted(zip(candidates, scores, strict=True), key=lambda pair: -pair[1])

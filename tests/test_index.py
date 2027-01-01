@@ -200,6 +200,27 @@ def test_k_limits_results(index):
     assert len(index.search("leave", k=1, mode="dense")) == 1
 
 
+@pytest.mark.parametrize("mode", ["dense", "bm25", "hybrid", "rerank"])
+def test_copies_of_a_file_take_up_one_place(mode):
+    # With policy.md, policy (1).md and old/policy.md in the folder, the top three used to be
+    # the same passage three times, and the model never saw the next best one.
+    meals = "Meals are covered up to 60 EUR per day."
+    names = ["old/policy.md", "policy (1).md", "policy.md"]
+    chunks = [Chunk(chunk_id=f"{name}#0", source=name, text=meals) for name in names]
+    more = Chunk(
+        chunk_id="trips.md#0", source="trips.md", text="Meals with clients need a receipt."
+    )
+    reranker = OverlapReranker()
+    built = DocumentIndex.build([*chunks, more, CHUNKS[0]], HashingEmbedder(), reranker)
+
+    first, second = built.search("meals covered per day", k=2, mode=mode)
+
+    assert (first.chunk.source, first.also_in) == ("old/policy.md", ["policy (1).md", "policy.md"])
+    assert (second.chunk.source, second.also_in) == ("trips.md", [])
+    for _, texts in reranker.calls:
+        assert texts.count(meals) == 1
+
+
 def test_unknown_mode_raises(index):
     with pytest.raises(ValueError):
         index.search("leave", mode="magic")  # type: ignore[arg-type]

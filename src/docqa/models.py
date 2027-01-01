@@ -29,6 +29,8 @@ class Chunk(BaseModel):
 class SearchResult(BaseModel):
     chunk: Chunk
     score: float
+    # Other files that hold exactly the same passage.
+    also_in: list[str] = Field(default_factory=list)
 
 
 class Citation(BaseModel):

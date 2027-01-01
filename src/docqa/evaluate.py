@@ -16,7 +16,7 @@ from pathlib import Path
 from pydantic import BaseModel, ValidationError, model_validator
 
 from docqa.index import DocumentIndex
-from docqa.models import RetrievalMode
+from docqa.models import RetrievalMode, SearchResult
 
 MRR_DEPTH = 10
 
@@ -97,9 +97,9 @@ def check_questions(questions: Sequence[EvalQuestion], index: DocumentIndex) -> 
     raise QuestionFileError("\n".join(lines))
 
 
-def first_relevant_rank(sources: Sequence[str], expected: str) -> int | None:
-    for rank, source in enumerate(sources, start=1):
-        if source == expected:
+def first_relevant_rank(results: Sequence[SearchResult], expected: str) -> int | None:
+    for rank, result in enumerate(results, start=1):
+        if expected == result.chunk.source or expected in result.also_in:
             return rank
     return None
 
@@ -123,8 +123,7 @@ def evaluate(
         start = time.perf_counter()
         results = index.search(q.question, k=MRR_DEPTH, mode=mode)
         elapsed += time.perf_counter() - start
-        sources = [r.chunk.source for r in results]
-        rank = first_relevant_rank(sources, q.expected_source or "")
+        rank = first_relevant_rank(results, q.expected_source or "")
         if rank is None:
             misses.append(q.question)
             continue

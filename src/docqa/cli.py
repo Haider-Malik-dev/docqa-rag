@@ -116,6 +116,8 @@ def search(
     index = _load_index(index_dir)
     for rank, result in enumerate(index.search(query, k=k, mode=mode.value), start=1):
         typer.echo(f"{rank}. {result.chunk.location}  (score {result.score:.4f})")
+        if result.also_in:
+            typer.echo(f"   same text in {', '.join(result.also_in)}")
         preview = textwrap.shorten(result.chunk.text, width=240, placeholder=" ...")
         typer.echo(textwrap.indent(textwrap.fill(preview, width=88), "   "))
 
