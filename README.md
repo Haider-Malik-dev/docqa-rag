@@ -405,6 +405,8 @@ CI runs the same on Python 3.12 and 3.13.
 - Word documents are cited by file only, because a `.docx` has no fixed pages. Headers,
   footers, footnotes, comments and tracked deletions are left out. A password-protected
   or damaged one is skipped with a warning. The older `.doc` format isn't read.
+- Spreadsheets, slides, web pages, e-mails and other document types aren't read either.
+  `ingest` prints how many of each it left out, and names every file it couldn't open.
 - The similarity threshold is one number, picked on the same 40 questions it's scored
   on, and the two groups overlap: 2 of 10 unanswerable questions get through and 1 of
   30 answerable ones is refused. It's tuned for bge-small-en-v1.5 on this handbook; a

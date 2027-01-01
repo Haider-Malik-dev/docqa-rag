@@ -3,6 +3,7 @@ from __future__ import annotations
 import codecs
 import logging
 import os
+from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -15,6 +16,12 @@ log = logging.getLogger(__name__)
 
 TEXT_SUFFIXES = {".md", ".markdown", ".txt"}
 SUPPORTED_SUFFIXES = TEXT_SUFFIXES | {".pdf", ".docx"}
+# Types somebody could expect an answer from, so an ingest says that it left them out.
+# Pictures, code and the like are passed over in silence.
+OTHER_DOCUMENT_SUFFIXES = frozenset(
+    ".csv .doc .docm .dotx .eml .epub .htm .html .key .msg .numbers .odp .ods .odt .pages "
+    ".ppt .pptx .rst .rtf .tsv .xls .xlsm .xlsx .xps".split()
+)
 
 
 def load_directory(root: Path) -> list[Page]:
@@ -29,11 +36,21 @@ def load_directory(root: Path) -> list[Page]:
         raise NotADirectoryError(f"{root} is not a directory")
 
     pages: list[Page] = []
+    not_read: list[Path] = []
     for path in sorted(_files(root)):
-        if path.suffix.lower() not in SUPPORTED_SUFFIXES:
-            continue
-        source = _without_half_characters(path.relative_to(root).as_posix())
-        pages.extend(load_file(path, source))
+        suffix = path.suffix.lower()
+        if suffix in SUPPORTED_SUFFIXES:
+            source = _without_half_characters(path.relative_to(root).as_posix())
+            pages.extend(load_file(path, source))
+        elif suffix in OTHER_DOCUMENT_SUFFIXES:
+            not_read.append(path)
+    if not_read:
+        types = Counter(path.suffix.lower() for path in not_read).most_common()
+        log.warning(
+            "Left out %s, which docqa can't read, for example %s",
+            ", ".join(f"{count} {suffix}" for suffix, count in types),
+            not_read[0],
+        )
     return pages
 
 
@@ -63,7 +80,12 @@ def load_file(path: Path, source: str | None = None) -> list[Page]:
     if suffix == ".docx":
         return _load_docx(path, source)
     if suffix in TEXT_SUFFIXES:
-        text = _read_text(path)
+        try:
+            text = _read_text(path)
+        except OSError as exc:
+            # Another program has it locked, or this user may not read it.
+            log.warning("Skipping %s: %s", path, exc.strerror or exc)
+            return []
         return [Page(source=source, text=text)] if text.strip() else []
     raise ValueError(f"Unsupported file type: {path.suffix}")
 

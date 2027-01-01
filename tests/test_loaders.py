@@ -1,4 +1,5 @@
 import re
+from pathlib import Path
 
 import pytest
 
@@ -85,6 +86,37 @@ def test_scanned_pdf_without_text_is_named_in_a_warning(tmp_path, caplog):
     assert [p.source for p in pages] == ["policy.pdf"]
     assert "scan.pdf" in caplog.text
     assert "policy.pdf" not in caplog.text
+
+
+def test_document_types_that_are_not_read_are_named_in_a_warning(tmp_path, caplog):
+    # "Indexed 1 files" used to be the only sign that the spreadsheets were not in the index.
+    for name in ("leave.md", "old.doc", "rates.XLSX", "sub/rates.xlsx", "photo.jpg", "tool.py"):
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text("25 days", encoding="utf-8")
+
+    assert [p.source for p in load_directory(tmp_path)] == ["leave.md"]
+
+    (record,) = caplog.records
+    assert "Left out 2 .xlsx, 1 .doc, which docqa can't read" in record.getMessage()
+    assert "old.doc" in record.getMessage()
+
+
+def test_a_text_file_that_cannot_be_opened_does_not_stop_the_ingest(tmp_path, caplog, monkeypatch):
+    # Windows refuses to open a file that another program has locked. A PDF like that was
+    # skipped with a warning, but a text file ended the whole ingest with a traceback.
+    (tmp_path / "leave.md").write_text("25 days", encoding="utf-8")
+    (tmp_path / "locked.md").write_text("60 EUR", encoding="utf-8")
+    open_file = Path.open
+
+    def open_unless_locked(self, *args, **kwargs):
+        if self.name == "locked.md":
+            raise PermissionError(13, "Permission denied", str(self))
+        return open_file(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", open_unless_locked)
+
+    assert [p.source for p in load_directory(tmp_path)] == ["leave.md"]
+    assert "locked.md: Permission denied" in caplog.text
 
 
 def test_half_a_character_does_not_stop_the_ingest(tmp_path):
