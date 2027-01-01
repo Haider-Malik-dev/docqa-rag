@@ -13,7 +13,14 @@ import typer
 
 from docqa.config import Settings
 from docqa.embeddings import Embedder, FastEmbedEmbedder
-from docqa.evaluate import GateReport, evaluate, evaluate_gate, load_questions
+from docqa.evaluate import (
+    GateReport,
+    QuestionFileError,
+    check_questions,
+    evaluate,
+    evaluate_gate,
+    load_questions,
+)
 from docqa.index import (
     RERANK_CANDIDATES,
     DocumentIndex,
@@ -165,7 +172,11 @@ def eval_command(
     settings = Settings.from_env()
     threshold = settings.min_similarity if min_similarity is None else min_similarity
     index = _load_index(index_dir)
-    items = load_questions(questions)
+    try:
+        items = load_questions(questions)
+        check_questions(items, index)
+    except QuestionFileError as exc:
+        _fail(str(exc))
     n_answerable = sum(q.answerable for q in items)
     typer.echo(
         f"{len(items)} questions ({n_answerable} answerable, {len(items) - n_answerable} "

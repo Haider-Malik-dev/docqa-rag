@@ -93,6 +93,28 @@ def test_eval_reports_all_modes(index_dir, tmp_path):
     assert "answerability gate" not in result.output
 
 
+@pytest.mark.parametrize(
+    ("line", "message"),
+    [
+        (
+            '{"question": "SEV1?", "expected_source": "on-call.md"}',
+            "on-call.md (is that oncall.md?)",
+        ),
+        ('{"question": "Pension?", "answerable": false}', "No answerable questions"),
+        ('{"question": "SEV1?"', "q.jsonl, line 1"),
+    ],
+)
+def test_eval_explains_a_question_file_it_cannot_score(index_dir, tmp_path, line, message):
+    questions = tmp_path / "q.jsonl"
+    questions.write_text(line + "\n", encoding="utf-8")
+    result = runner.invoke(
+        cli.app, ["eval", "--questions", str(questions), "--index-dir", str(index_dir)]
+    )
+    assert result.exit_code == 1
+    assert message in result.output
+    assert "hit@1" not in result.output
+
+
 def test_eval_reports_the_gate(index_dir, tmp_path):
     questions = tmp_path / "q.jsonl"
     questions.write_text(

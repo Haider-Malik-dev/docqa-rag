@@ -10,9 +10,10 @@ from __future__ import annotations
 
 import time
 from collections.abc import Sequence
+from difflib import get_close_matches
 from pathlib import Path
 
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, ValidationError, model_validator
 
 from docqa.index import DocumentIndex
 from docqa.models import RetrievalMode
@@ -59,9 +60,41 @@ class GateReport(BaseModel):
     unanswerable_scores: list[float]
 
 
+class QuestionFileError(ValueError):
+    pass
+
+
 def load_questions(path: Path) -> list[EvalQuestion]:
-    lines = Path(path).read_text(encoding="utf-8").splitlines()
-    return [EvalQuestion.model_validate_json(line) for line in lines if line.strip()]
+    questions: list[EvalQuestion] = []
+    for number, line in enumerate(Path(path).read_text(encoding="utf-8-sig").split("\n"), start=1):
+        if not line.strip():
+            continue
+        try:
+            questions.append(EvalQuestion.model_validate_json(line))
+        except ValidationError as exc:
+            reason = exc.errors()[0]["msg"]
+            raise QuestionFileError(f"{path}, line {number}: {reason}") from exc
+    return questions
+
+
+def check_questions(questions: Sequence[EvalQuestion], index: DocumentIndex) -> None:
+    """Raise if the questions can't be scored against this index.
+
+    A question whose file isn't there can never be a hit. Counted as a miss, a typing
+    mistake in a label would look like bad retrieval.
+    """
+    if not any(q.answerable for q in questions):
+        raise QuestionFileError("No answerable questions, so there is nothing to score.")
+    indexed = index.sources
+    wanted = dict.fromkeys(q.expected_source or "" for q in questions if q.answerable)
+    missing = [source for source in wanted if source not in indexed]
+    if not missing:
+        return
+    lines = [f"{len(missing)} of the {len(wanted)} files the questions expect aren't in the index:"]
+    for source in missing:
+        close = get_close_matches(source, indexed, n=1)
+        lines.append(f"  {source}" + (f" (is that {close[0]}?)" if close else ""))
+    raise QuestionFileError("\n".join(lines))
 
 
 def first_relevant_rank(sources: Sequence[str], expected: str) -> int | None:

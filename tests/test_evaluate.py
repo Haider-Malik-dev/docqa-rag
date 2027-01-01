@@ -5,6 +5,8 @@ from pydantic import ValidationError
 
 from docqa.evaluate import (
     EvalQuestion,
+    QuestionFileError,
+    check_questions,
     evaluate,
     evaluate_gate,
     first_relevant_rank,
@@ -44,6 +46,26 @@ def test_load_questions_reads_unanswerable_questions(tmp_path):
     (question,) = load_questions(path)
     assert not question.answerable
     assert question.expected_source is None
+
+
+def test_a_bad_line_in_the_question_file_is_named(tmp_path):
+    path = tmp_path / "q.jsonl"
+    path.write_text('\n{"question": "Q1?", "expected_source": "a.md"}\n{"question": "Q2?"}\n')
+    with pytest.raises(QuestionFileError, match=r"q\.jsonl, line 3: .*expected_source"):
+        load_questions(path)
+
+
+def test_a_label_for_a_file_that_is_not_indexed_is_an_error_and_not_a_miss():
+    # "Pets.md" for pets.md used to lower hit@1, hit@5 and MRR without a word.
+    index = DocumentIndex.build(CHUNKS, HashingEmbedder())
+    good = EvalQuestion(question="Are dogs allowed?", expected_source="pets.md")
+    typo = EvalQuestion(question="Can I bring my dog?", expected_source="Pets.md")
+    check_questions([good], index)
+
+    with pytest.raises(QuestionFileError, match="1 of the 2 files") as error:
+        check_questions([good, typo], index)
+
+    assert "Pets.md (is that pets.md?)" in str(error.value)
 
 
 def test_answerable_question_needs_a_source():

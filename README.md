@@ -206,6 +206,10 @@ misses rather than easy rejections. I wrote them before looking at any scores.
   the best dense similarity, which is the same whatever the retrieval mode, so it
   has a single result.
 
+To score your own documents, write a question file like this one and pass it with
+`--questions`. A label that names a file the index doesn't have stops the run, because
+counting it as a miss would blame retrieval for a typing mistake.
+
 ```bash
 docqa ingest examples/docs
 docqa eval --show-misses
