@@ -19,6 +19,26 @@ def test_loads_markdown_and_text_with_relative_sources(tmp_path):
     assert pages[1].text == "Plain notes."
 
 
+def test_hidden_folders_and_installed_packages_are_not_documents(tmp_path):
+    # `docqa ingest .` in a project folder used to index the licence and readme of every
+    # package in .venv, and searches returned those.
+    root = tmp_path / ".notes"  # a hidden folder that is asked for by name is read
+    for name in (
+        "guide.md",
+        "._guide.md",
+        ".git/description.txt",
+        ".venv/lib/foo/LICENSE.txt",
+        "env/lib/foo/LICENSE.txt",
+        "site/node_modules/x/README.md",
+        "site/about.md",
+    ):
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text("Some text.", encoding="utf-8")
+    (root / "env" / "pyvenv.cfg").write_text("home = /usr/bin", encoding="utf-8")
+
+    assert [p.source for p in load_directory(root)] == ["guide.md", "site/about.md"]
+
+
 @pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "utf-16", "cp1252"])
 def test_text_files_saved_by_windows_editors_are_decoded(tmp_path, encoding):
     # Windows PowerShell's `>` writes UTF-16 and Notepad's "ANSI" is cp1252. Both used to be

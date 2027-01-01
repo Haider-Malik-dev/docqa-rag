@@ -108,6 +108,10 @@ index keep their vectors, and only new text is embedded. Use `--rebuild` to embe
 everything again, for example after upgrading fastembed: the index records the
 embedding model's name but not the library's version.
 
+Files and folders whose name starts with a dot, `node_modules` and Python virtual
+environments inside `FOLDER` are left out, so `docqa ingest .` in a project reads its
+documents and not the readmes of its packages.
+
 `--mode rerank` takes the top 20 hybrid results and reorders them with a cross-encoder
 (`Xenova/ms-marco-MiniLM-L-6-v2` via fastembed). The first use downloads the model,
 about 90 MB. `search` shows passages regardless of the similarity threshold; `ask`

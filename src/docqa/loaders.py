@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import codecs
 import logging
+import os
+from collections.abc import Iterator
 from pathlib import Path
 
 from pypdf import PdfReader
@@ -19,21 +21,38 @@ def load_directory(root: Path) -> list[Page]:
     """Load every supported file under `root`, recursively.
 
     Sources are stored relative to `root` with forward slashes so an index
-    built on Windows still reads sensibly on Linux and vice versa.
+    built on Windows still reads sensibly on Linux and vice versa. Hidden files
+    and folders and installed packages are left out.
     """
     root = Path(root)
     if not root.is_dir():
         raise NotADirectoryError(f"{root} is not a directory")
 
     pages: list[Page] = []
-    for path in sorted(root.rglob("*")):
-        if not path.is_file() or path.suffix.lower() not in SUPPORTED_SUFFIXES:
+    for path in sorted(_files(root)):
+        if path.suffix.lower() not in SUPPORTED_SUFFIXES:
             continue
-        if path.name.startswith("~$"):
-            continue  # Word keeps one of these next to a document while it is open.
         source = _without_half_characters(path.relative_to(root).as_posix())
         pages.extend(load_file(path, source))
     return pages
+
+
+def _files(root: Path) -> Iterator[Path]:
+    for folder, subfolders, names in os.walk(root):
+        # Changing the list in place keeps os.walk out of the folders that are dropped. The
+        # licences and readmes in them would otherwise be indexed as if they were documents.
+        subfolders[:] = [name for name in subfolders if not _is_tool_folder(Path(folder, name))]
+        for name in names:
+            # Word keeps a "~$" file next to a document while it is open. macOS writes a "._"
+            # one with the same suffix next to every file on a USB stick or network drive.
+            if not name.startswith((".", "~$")) and Path(folder, name).is_file():
+                yield Path(folder, name)
+
+
+def _is_tool_folder(path: Path) -> bool:
+    return (
+        path.name.startswith(".") or path.name == "node_modules" or (path / "pyvenv.cfg").is_file()
+    )
 
 
 def load_file(path: Path, source: str | None = None) -> list[Page]:
